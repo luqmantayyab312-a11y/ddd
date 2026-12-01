@@ -68,9 +68,9 @@ object IsoBusSpriteFactory {
 
   fun parkedBusHeightForCapacity(capacity: Int): Int =
     when (parkedBusTierForCapacity(capacity)) {
-      0 -> 490
-      1 -> 565
-      else -> 630
+      0 -> 440
+      1 -> 545
+      else -> 640
     }
 
   fun renderParkedBus(busColor: VehicleColor, capacity: Int = 16): ImageBitmap {
@@ -218,19 +218,21 @@ object IsoBusSpriteFactory {
             roofTop,
             roofRight,
             roofBottom,
-            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.25f)),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.36f)),
+            floatArrayOf(0f, 0.28f, 1f),
             Shader.TileMode.CLAMP,
           )
       }
     canvas.drawRoundRect(roofLeft, roofTop, roofRight, roofBottom, roofCorner, roofCorner, roofPaint)
 
-    // Crisp specular highlight rim on the roof
+    // Crisp specular highlight rim on the roof (hue-rich, no chalky white wash)
     val roofRimPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.5f
-        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.45f)
+        strokeWidth = 3.2f
+        color =
+          if (busColor == VehicleColor.WHITE) AndroidColor.WHITE
+          else lerpColor(pal.roofMain, pal.roofBright, 0.62f)
       }
     canvas.drawRoundRect(roofLeft, roofTop, roofRight, roofBottom, roofCorner, roofCorner, roofRimPaint)
 
@@ -250,9 +252,9 @@ object IsoBusSpriteFactory {
             sunRight,
             sunBottom,
             intArrayOf(
-              lerpColor(pal.roofMain, pal.sideSun, 0.30f),
+              lerpColor(pal.roofMain, pal.sideSun, 0.36f),
               pal.roofMain,
-              lerpColor(pal.roofMain, pal.roofBright, 0.38f),
+              lerpColor(pal.roofMain, pal.roofBright, 0.28f),
             ),
             floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP,
@@ -471,11 +473,12 @@ object IsoBusSpriteFactory {
           }
         canvas.drawLine(p0Bot.x, p0Bot.y, p1Bot.x, p1Bot.y, edgePaint)
       }
-      // Subtle lower rocker highlight line
+      // Subtle lower rocker highlight line (hue-matched instead of chalky white)
       if (abs(midW) > halfW * 0.72f || abs(midL) > halfL * 0.75f) {
         val trimPaint =
           Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = AndroidColor.argb(65, 255, 255, 255)
+            val tint = lerpColor(wallColor, pal.roofBright, 0.32f)
+            this.color = AndroidColor.argb(115, AndroidColor.red(tint), AndroidColor.green(tint), AndroidColor.blue(tint))
             style = Paint.Style.STROKE
             strokeWidth = 1.6f
           }
@@ -558,19 +561,21 @@ object IsoBusSpriteFactory {
             rMinY,
             rMaxX,
             rMaxY,
-            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.35f)),
-            floatArrayOf(0f, 0.52f, 1f),
+            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.38f)),
+            floatArrayOf(0f, 0.28f, 1f),
             Shader.TileMode.CLAMP,
           )
       }
     canvas.drawPath(roofPath, roofPaint)
 
-    // Soft specular gloss rim on top roof edge
+    // Clean hue-rich gloss rim on top roof edge (no white wash)
     val roofRimPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f
-        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.48f)
+        strokeWidth = 2.0f
+        color =
+          if (busColor == VehicleColor.WHITE) AndroidColor.WHITE
+          else lerpColor(pal.roofMain, pal.roofBright, 0.62f)
       }
     canvas.drawPath(roofPath, roofRimPaint)
 
@@ -798,7 +803,8 @@ object IsoBusSpriteFactory {
           p1Mid.x,
           p1Mid.y,
           Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = AndroidColor.argb(55, 255, 255, 255)
+            val tint = lerpColor(wallColor, pal.roofBright, 0.28f)
+            this.color = AndroidColor.argb(105, AndroidColor.red(tint), AndroidColor.green(tint), AndroidColor.blue(tint))
             style = Paint.Style.STROKE
             strokeWidth = 1.3f
           },
@@ -890,8 +896,8 @@ object IsoBusSpriteFactory {
             rMinY,
             rMaxX,
             rMaxY,
-            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.30f)),
-            floatArrayOf(0f, 0.54f, 1f),
+            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.36f)),
+            floatArrayOf(0f, 0.28f, 1f),
             Shader.TileMode.CLAMP,
           )
       },
@@ -922,8 +928,13 @@ object IsoBusSpriteFactory {
       roofPath,
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.0f
-        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.40f)
+        strokeWidth = 1.9f
+        color =
+          when {
+            isMystery -> lerpColor(pal.roofBright, AndroidColor.WHITE, 0.20f)
+            busColor == VehicleColor.WHITE -> AndroidColor.WHITE
+            else -> lerpColor(pal.roofMain, pal.roofBright, 0.62f)
+          }
       },
     )
     canvas.drawPath(
@@ -1815,11 +1826,11 @@ object IsoBusSpriteFactory {
 
   private fun orthoMysteryPalette(): Palette =
     Palette(
-      roofBright = AndroidColor.rgb(92, 98, 114),
-      roofMain = AndroidColor.rgb(34, 38, 48),
-      sideSun = AndroidColor.rgb(24, 28, 36),
-      sideShade = AndroidColor.rgb(14, 16, 22),
-      deepContour = AndroidColor.rgb(4, 6, 10),
+      roofBright = AndroidColor.rgb(102, 108, 122),
+      roofMain = AndroidColor.rgb(42, 46, 56),
+      sideSun = AndroidColor.rgb(30, 34, 44),
+      sideShade = AndroidColor.rgb(18, 20, 28),
+      deepContour = AndroidColor.rgb(6, 8, 12),
       taillightGlow = AndroidColor.rgb(190, 48, 56),
     )
 
@@ -1827,122 +1838,109 @@ object IsoBusSpriteFactory {
     return when (color) {
       VehicleColor.GREEN ->
         Palette(
-          roofBright = AndroidColor.rgb(164, 255, 68),
-          roofMain = AndroidColor.rgb(112, 232, 28),
-          sideSun = AndroidColor.rgb(86, 198, 18),
-          sideShade = AndroidColor.rgb(58, 154, 10),
-          deepContour = AndroidColor.rgb(30, 94, 4),
-          taillightGlow = AndroidColor.rgb(255, 86, 78),
+          roofBright = AndroidColor.rgb(152, 239, 54),
+          roofMain = AndroidColor.rgb(128, 222, 32),
+          sideSun = AndroidColor.rgb(98, 192, 20),
+          sideShade = AndroidColor.rgb(66, 150, 12),
+          deepContour = AndroidColor.rgb(34, 92, 4),
+          taillightGlow = AndroidColor.rgb(255, 82, 74),
         )
       VehicleColor.PURPLE ->
         Palette(
-          roofBright = AndroidColor.rgb(198, 122, 255),
-          roofMain = AndroidColor.rgb(148, 58, 240),
-          sideSun = AndroidColor.rgb(122, 42, 206),
-          sideShade = AndroidColor.rgb(92, 24, 164),
-          deepContour = AndroidColor.rgb(54, 10, 102),
-          taillightGlow = AndroidColor.rgb(255, 86, 98),
+          roofBright = AndroidColor.rgb(164, 98, 246),
+          roofMain = AndroidColor.rgb(142, 68, 234),
+          sideSun = AndroidColor.rgb(114, 46, 202),
+          sideShade = AndroidColor.rgb(84, 26, 160),
+          deepContour = AndroidColor.rgb(48, 12, 100),
+          taillightGlow = AndroidColor.rgb(255, 82, 92),
         )
       VehicleColor.BROWN ->
         Palette(
-          roofBright = AndroidColor.rgb(184, 114, 98),
-          roofMain = AndroidColor.rgb(138, 74, 62),
-          sideSun = AndroidColor.rgb(112, 56, 46),
-          sideShade = AndroidColor.rgb(86, 38, 30),
-          deepContour = AndroidColor.rgb(48, 20, 16),
-          taillightGlow = AndroidColor.rgb(255, 92, 84),
+          roofBright = AndroidColor.rgb(168, 102, 78),
+          roofMain = AndroidColor.rgb(144, 80, 58),
+          sideSun = AndroidColor.rgb(118, 60, 42),
+          sideShade = AndroidColor.rgb(88, 42, 28),
+          deepContour = AndroidColor.rgb(52, 22, 14),
+          taillightGlow = AndroidColor.rgb(255, 86, 78),
         )
       VehicleColor.WHITE ->
         Palette(
           roofBright = AndroidColor.rgb(255, 255, 255),
-          roofMain = AndroidColor.rgb(238, 242, 248),
-          sideSun = AndroidColor.rgb(206, 214, 228),
-          sideShade = AndroidColor.rgb(164, 176, 196),
-          deepContour = AndroidColor.rgb(88, 98, 118),
-          taillightGlow = AndroidColor.rgb(255, 76, 86),
+          roofMain = AndroidColor.rgb(242, 245, 250),
+          sideSun = AndroidColor.rgb(210, 218, 230),
+          sideShade = AndroidColor.rgb(168, 180, 200),
+          deepContour = AndroidColor.rgb(88, 100, 120),
+          taillightGlow = AndroidColor.rgb(255, 72, 82),
         )
       VehicleColor.CYAN ->
         Palette(
-          roofBright = AndroidColor.rgb(142, 255, 252),
-          roofMain = AndroidColor.rgb(34, 236, 232),
-          sideSun = AndroidColor.rgb(18, 202, 198),
-          sideShade = AndroidColor.rgb(10, 152, 152),
-          deepContour = AndroidColor.rgb(4, 92, 96),
-          taillightGlow = AndroidColor.rgb(255, 86, 84),
+          roofBright = AndroidColor.rgb(74, 246, 248),
+          roofMain = AndroidColor.rgb(36, 222, 232),
+          sideSun = AndroidColor.rgb(18, 192, 204),
+          sideShade = AndroidColor.rgb(10, 148, 162),
+          deepContour = AndroidColor.rgb(4, 90, 104),
+          taillightGlow = AndroidColor.rgb(255, 82, 78),
         )
       VehicleColor.ORANGE ->
         Palette(
-          roofBright = AndroidColor.rgb(255, 190, 92),
-          roofMain = AndroidColor.rgb(255, 142, 20),
-          sideSun = AndroidColor.rgb(226, 112, 12),
-          sideShade = AndroidColor.rgb(176, 78, 6),
-          deepContour = AndroidColor.rgb(112, 46, 2),
-          taillightGlow = AndroidColor.rgb(255, 76, 86),
+          roofBright = AndroidColor.rgb(255, 162, 54),
+          roofMain = AndroidColor.rgb(252, 134, 14),
+          sideSun = AndroidColor.rgb(224, 106, 8),
+          sideShade = AndroidColor.rgb(178, 76, 4),
+          deepContour = AndroidColor.rgb(112, 44, 2),
+          taillightGlow = AndroidColor.rgb(255, 72, 82),
         )
       VehicleColor.RED ->
         Palette(
-          roofBright = AndroidColor.rgb(255, 118, 128),
-          roofMain = AndroidColor.rgb(242, 48, 66),
-          sideSun = AndroidColor.rgb(212, 30, 48),
-          sideShade = AndroidColor.rgb(164, 16, 30),
-          deepContour = AndroidColor.rgb(92, 6, 16),
-          taillightGlow = AndroidColor.rgb(255, 86, 84),
+          roofBright = AndroidColor.rgb(255, 92, 122),
+          roofMain = AndroidColor.rgb(244, 58, 92),
+          sideSun = AndroidColor.rgb(214, 38, 72),
+          sideShade = AndroidColor.rgb(168, 22, 50),
+          deepContour = AndroidColor.rgb(98, 10, 28),
+          taillightGlow = AndroidColor.rgb(255, 82, 78),
+        )
+      VehicleColor.PINK ->
+        Palette(
+          roofBright = AndroidColor.rgb(255, 114, 178),
+          roofMain = AndroidColor.rgb(248, 72, 148),
+          sideSun = AndroidColor.rgb(218, 46, 122),
+          sideShade = AndroidColor.rgb(172, 26, 92),
+          deepContour = AndroidColor.rgb(102, 12, 52),
+          taillightGlow = AndroidColor.rgb(255, 86, 100),
+        )
+      VehicleColor.BLUE ->
+        Palette(
+          roofBright = AndroidColor.rgb(68, 166, 255),
+          roofMain = AndroidColor.rgb(42, 142, 252),
+          sideSun = AndroidColor.rgb(28, 118, 224),
+          sideShade = AndroidColor.rgb(18, 86, 178),
+          deepContour = AndroidColor.rgb(10, 50, 112),
+          taillightGlow = AndroidColor.rgb(255, 72, 92),
         )
       VehicleColor.YELLOW ->
         Palette(
-          roofBright = AndroidColor.rgb(255, 250, 120),
-          roofMain = AndroidColor.rgb(248, 228, 24),
-          sideSun = AndroidColor.rgb(222, 192, 10),
-          sideShade = AndroidColor.rgb(184, 144, 4),
-          deepContour = AndroidColor.rgb(104, 78, 0),
-          taillightGlow = AndroidColor.rgb(255, 68, 86),
+          roofBright = AndroidColor.rgb(255, 245, 72),
+          roofMain = AndroidColor.rgb(252, 224, 18),
+          sideSun = AndroidColor.rgb(232, 190, 8),
+          sideShade = AndroidColor.rgb(192, 146, 4),
+          deepContour = AndroidColor.rgb(116, 86, 0),
+          taillightGlow = AndroidColor.rgb(255, 68, 82),
         )
-      else -> paletteFor(color)
     }
   }
 
   private fun paletteFor(color: VehicleColor): Palette {
     return when (color) {
-      VehicleColor.RED ->
-        Palette(
-          roofBright = AndroidColor.rgb(255, 114, 152),
-          roofMain = AndroidColor.rgb(245, 34, 96),
-          sideSun = AndroidColor.rgb(218, 22, 78),
-          sideShade = AndroidColor.rgb(166, 12, 56),
-          deepContour = AndroidColor.rgb(98, 6, 32),
-          taillightGlow = AndroidColor.rgb(255, 76, 98),
-        )
-      VehicleColor.BLUE ->
-        Palette(
-          roofBright = AndroidColor.rgb(120, 214, 255),
-          roofMain = AndroidColor.rgb(34, 162, 248),
-          sideSun = AndroidColor.rgb(22, 132, 222),
-          sideShade = AndroidColor.rgb(12, 92, 174),
-          deepContour = AndroidColor.rgb(6, 52, 108),
-          taillightGlow = AndroidColor.rgb(255, 76, 98),
-        )
-      VehicleColor.YELLOW ->
-        Palette(
-          roofBright = AndroidColor.rgb(255, 252, 132),
-          roofMain = AndroidColor.rgb(255, 236, 28),
-          sideSun = AndroidColor.rgb(232, 198, 12),
-          sideShade = AndroidColor.rgb(190, 148, 4),
-          deepContour = AndroidColor.rgb(116, 86, 0),
-          taillightGlow = AndroidColor.rgb(255, 68, 86),
-        )
-      else -> {
-        val main = color.fill.toArgb()
-        val hi = color.highlight.toArgb()
-        val sh = color.shade.toArgb()
-        Palette(
-          roofBright = hi,
-          roofMain = main,
-          sideSun = lerpColor(main, sh, 0.28f),
-          sideShade = sh,
-          deepContour = lerpColor(sh, AndroidColor.rgb(16, 20, 32), 0.45f),
-          taillightGlow = AndroidColor.rgb(255, 92, 84),
-        )
-      }
+      VehicleColor.RED,
+      VehicleColor.BLUE,
+      VehicleColor.YELLOW,
+      VehicleColor.GREEN,
+      VehicleColor.PURPLE,
+      VehicleColor.ORANGE,
+      VehicleColor.PINK,
+      VehicleColor.BROWN,
+      VehicleColor.CYAN,
+      VehicleColor.WHITE -> orthoPaletteFor(color)
     }
   }
 

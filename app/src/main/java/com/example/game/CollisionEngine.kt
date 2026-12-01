@@ -134,10 +134,26 @@ object CollisionEngine {
       for (other in othersInLot) {
         if (other.id == vehicle.id) continue
         if (overlaps(sweptBox, boxForVehicle(other))) {
+          var lo = lastClearDist
+          var hi = dist
+          val otherBox = boxForVehicle(other)
+          repeat(6) {
+            val mid = (lo + hi) * 0.5f
+            val midBox = boxForVehicle(
+              vehicle,
+              vehicle.x + vehicle.effectiveDx * mid,
+              vehicle.y + vehicle.effectiveDy * mid,
+            )
+            if (overlaps(midBox, otherBox)) {
+              hi = mid
+            } else {
+              lo = mid
+            }
+          }
           return SweepResult(
             isClear = false,
             blockerId = other.id,
-            freeDistance = lastClearDist.coerceAtLeast(0.08f),
+            freeDistance = lo,
           )
         }
       }
@@ -166,7 +182,7 @@ object CollisionEngine {
     gridCols: Int,
     gridRows: Int,
   ): Boolean {
-    if (tunnels.all { it.queue.isEmpty() } && lotVehicles.size <= 60) {
+    if (tunnels.all { it.queue.isEmpty() } && lotVehicles.size <= 64) {
       return solveLotDfs(lotVehicles, gridCols, gridRows)
     }
     return solveWithTunnelsDfs(

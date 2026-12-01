@@ -11,6 +11,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +40,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,11 +82,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -105,6 +113,7 @@ import com.example.ui.components.HelpDialog
 import com.example.ui.components.LevelWinConfettiOverlay
 import com.example.ui.components.LoseLevelDialog
 import com.example.ui.components.MysteryTruckUnlockedDialog
+import com.example.ui.components.NotEnoughCoinsBannerOverlay
 import com.example.ui.components.ParkingLotCanvas
 import com.example.ui.components.PauseDialog
 import com.example.ui.components.PlayfieldEffectsOverlay
@@ -198,7 +207,10 @@ fun GameScreen(
     val observer =
       LifecycleEventObserver { _, event ->
         when (event) {
-          Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> viewModel.pauseHelicopterAudio()
+          Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+            viewModel.pauseHelicopterAudio()
+            viewModel.saveMidLevelProgressIfActive()
+          }
           Lifecycle.Event.ON_RESUME -> viewModel.resumeHelicopterAudioIfActive()
           else -> {}
         }
@@ -243,6 +255,8 @@ fun GameScreen(
         TrackLoopShape.LEVEL2_ROUNDED_OVAL -> 0.320f
         TrackLoopShape.LEVEL4_HEART_LOOP -> 0.324f
         TrackLoopShape.LEVEL5_BOOT_LOOP -> 0.324f
+        TrackLoopShape.LEVEL7_EYE_LOOP -> 0.326f
+        TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> 0.326f
       }
     val roadDrawableId =
       when (trackShape) {
@@ -250,6 +264,8 @@ fun GameScreen(
         TrackLoopShape.LEVEL2_ROUNDED_OVAL -> R.drawable.game_rounded_road_loop_level2
         TrackLoopShape.LEVEL4_HEART_LOOP -> R.drawable.game_road_loop_level4
         TrackLoopShape.LEVEL5_BOOT_LOOP -> R.drawable.game_road_loop_level5
+        TrackLoopShape.LEVEL7_EYE_LOOP -> R.drawable.game_rounded_road_loop_level2
+        TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> R.drawable.game_road_loop_level8
       }
     Box(
       modifier =
@@ -327,6 +343,10 @@ fun GameScreen(
       isOrthographicLot = uiState.isOrthographicLot,
       vipHelicopter = uiState.vipHelicopter,
       uprightMysteryGlyph = uiState.uprightMysteryGlyph,
+      passengerSizeScale = uiState.passengerSizeScale,
+      passengerHeadScale = uiState.passengerHeadScale,
+      passengerWidthScale = uiState.passengerWidthScale,
+      passengerHeightScale = uiState.passengerHeightScale,
       modifier = Modifier.fillMaxSize(),
     )
 
@@ -349,13 +369,17 @@ fun GameScreen(
     val pauseVisualH = pauseVisualW / 1.116f
 
     // 5. TOP HUD: Level N Banner (top-center) + Coins (left, lower) + Cyan Pause (right, lower)
-    Box(
+    AnimatedVisibility(
+      visible = !uiState.isVipSelectionActive,
+      enter = fadeIn(tween(220)),
+      exit = fadeOut(tween(180)),
       modifier =
         Modifier
           .align(Alignment.TopCenter)
           .width(hudW)
           .padding(horizontal = sideMargin),
     ) {
+      Box(modifier = Modifier.fillMaxWidth()) {
       CoinPill(
         coins = uiState.coins,
         onAddClick = { viewModel.toggleMainShop(true) },
@@ -452,10 +476,59 @@ fun GameScreen(
           modifier = Modifier.size(width = pauseVisualW, height = pauseVisualH),
         )
       }
+      }
+    }
+
+    // VIP Airlift instruction banner sliding in from the right edge when VIP is armed
+    AnimatedVisibility(
+      visible = uiState.isVipSelectionActive && uiState.outcome == GameOutcome.PLAYING,
+      enter = slideInHorizontally(animationSpec = tween(320)) { it } + fadeIn(tween(240)),
+      exit = slideOutHorizontally(animationSpec = tween(240)) { it } + fadeOut(tween(180)),
+      modifier =
+        Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = maxOf(screenH * 0.068f, safeTop + 12.dp)),
+    ) {
+      val bannerW = hudW * 0.88f
+      val bannerH = bannerW * (317f / 787f)
+      val closeTouchSize = maxOf(48.dp, bannerW * 0.145f)
+      Box(
+        modifier =
+          Modifier
+            .size(width = bannerW, height = bannerH)
+            .testTag("vip_selection_banner"),
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.banner_vip_airlift_tutorial),
+          contentDescription = "Tap a truck to airlift it into the VIP slot.",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+          modifier =
+            Modifier
+              .offset(
+                x = bannerW * 0.922f - closeTouchSize * 0.5f,
+                y = bannerH * 0.189f - closeTouchSize * 0.5f,
+              )
+              .size(closeTouchSize)
+              .clip(CircleShape)
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { viewModel.cancelVipSelection() },
+              )
+              .semantics { contentDescription = "Close VIP banner" }
+              .testTag("vip_selection_banner_close"),
+        )
+      }
     }
 
     // 6. ZONE 3: Bottom Booster Bar with the 3 locked level buttons (Lv.2, Lv.3, Lv.5)
-    Row(
+    AnimatedVisibility(
+      visible = !uiState.isVipSelectionActive,
+      enter = slideInVertically(animationSpec = tween(260)) { it } + fadeIn(tween(220)),
+      exit = slideOutVertically(animationSpec = tween(260)) { it } + fadeOut(tween(200)),
       modifier =
         Modifier
           .align(Alignment.BottomCenter)
@@ -463,58 +536,58 @@ fun GameScreen(
           .widthIn(max = 460.dp)
           .fillMaxWidth()
           .padding(horizontal = 24.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.SpaceEvenly,
-      verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (uiState.levelNumber >= 2) {
-        UnlockedBoardBoosterButton(
-          ownedCount = uiState.boardBoosters,
-          showTutorialHand = uiState.showBoardBoosterHand,
-          onClick = { viewModel.onBoosterTapped(BoosterType.BOARD) },
-        )
-      } else {
-        LockedBoosterButton(
-          drawableRes = R.drawable.btn_booster_lock_lv2,
-          contentDescription = "Locked until Level 2",
-          testTag = "booster_board_locked",
-        )
-      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (uiState.levelNumber >= 2) {
+          UnlockedBoardBoosterButton(
+            ownedCount = uiState.boardBoosters,
+            showTutorialHand = uiState.showBoardBoosterHand,
+            onClick = { viewModel.onBoosterTapped(BoosterType.BOARD) },
+          )
+        } else {
+          LockedBoosterButton(
+            drawableRes = R.drawable.btn_booster_lock_lv2,
+            contentDescription = "Locked until Level 2",
+            testTag = "booster_board_locked",
+          )
+        }
 
-      if (uiState.levelNumber >= 3) {
-        UnlockedRefreshBoosterButton(
-          ownedCount = uiState.refreshBoosters,
-          showTutorialHand = uiState.showRefreshBoosterHand,
-          onClick = { viewModel.onBoosterTapped(BoosterType.REFRESH) },
-        )
-      } else {
-        LockedBoosterButton(
-          drawableRes = R.drawable.btn_booster_lock_lv3,
-          contentDescription = "Locked until Level 3",
-          testTag = "booster_refresh_locked",
-        )
-      }
+        if (uiState.levelNumber >= 3) {
+          UnlockedRefreshBoosterButton(
+            ownedCount = uiState.refreshBoosters,
+            showTutorialHand = uiState.showRefreshBoosterHand,
+            onClick = { viewModel.onBoosterTapped(BoosterType.REFRESH) },
+          )
+        } else {
+          LockedBoosterButton(
+            drawableRes = R.drawable.btn_booster_lock_lv3,
+            contentDescription = "Locked until Level 3",
+            testTag = "booster_refresh_locked",
+          )
+        }
 
-      if (uiState.levelNumber >= 5) {
-        UnlockedVipBoosterButton(
-          ownedCount = uiState.vipBoosters,
-          showTutorialHand = uiState.showVipBoosterHand,
-          isSelected = uiState.isVipSelectionActive,
-          onClick = { viewModel.onBoosterTapped(BoosterType.VIP_SLOT) },
-        )
-      } else {
-        LockedBoosterButton(
-          drawableRes = R.drawable.btn_booster_lock_lv5,
-          contentDescription = "Locked until Level 5",
-          testTag = "booster_vip_locked",
-        )
+        if (uiState.levelNumber >= 5) {
+          UnlockedVipBoosterButton(
+            ownedCount = uiState.vipBoosters,
+            showTutorialHand = uiState.showVipBoosterHand,
+            isSelected = uiState.isVipSelectionActive,
+            onClick = { viewModel.onBoosterTapped(BoosterType.VIP_SLOT) },
+          )
+        } else {
+          LockedBoosterButton(
+            drawableRes = R.drawable.btn_booster_lock_lv5,
+            contentDescription = "Locked until Level 5",
+            testTag = "booster_vip_locked",
+          )
+        }
       }
     }
 
-    val bannerMessage =
-      when {
-        uiState.isVipSelectionActive -> "Tap any bus for VIP Helicopter!"
-        else -> uiState.statusBannerText
-      }
+    val bannerMessage = uiState.statusBannerText
     AnimatedVisibility(
       visible = bannerMessage != null && uiState.outcome == GameOutcome.PLAYING,
       enter = fadeIn(),
@@ -564,6 +637,7 @@ fun GameScreen(
         passengerHeadScale = uiState.passengerHeadScale,
         passengerWidthScale = uiState.passengerWidthScale,
         passengerHeightScale = uiState.passengerHeightScale,
+        currentLevel = uiState.levelNumber,
         onToggleSound = { viewModel.toggleSound(it) },
         onToggleVibration = { viewModel.toggleVibration(it) },
         onToggleCloudSave = { viewModel.toggleCloudSave(it) },
@@ -576,6 +650,7 @@ fun GameScreen(
         onOpenSupport = { viewModel.toggleHelp(true) },
         onResume = { viewModel.resumeGame() },
         onRestart = { viewModel.restartLevel() },
+        onSelectLevel = { level -> viewModel.jumpToLevel(level) },
         onHome = onNavigateHome,
       )
     }
@@ -660,6 +735,11 @@ fun GameScreen(
       celebrationKey = uiState.levelNumber,
       modifier = Modifier.fillMaxSize(),
     )
+    NotEnoughCoinsBannerOverlay(
+      visible = uiState.showNotEnoughCoinsBanner,
+      eventId = uiState.notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center).zIndex(50f),
+    )
   }
 
   // Modal Dialogs
@@ -668,6 +748,8 @@ fun GameScreen(
       levelNumber = uiState.levelNumber,
       coins = uiState.coins,
       notice = uiState.shopNotice,
+      showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
+      notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
       onRetry = { viewModel.restartLevel() },
       onRevive = { viewModel.reviveOnLose() },
       onReviveFree = { viewModel.reviveFreeOnLose() },
@@ -685,6 +767,8 @@ fun GameScreen(
       booster = activeBooster,
       coins = uiState.coins,
       notice = uiState.shopNotice,
+      showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
+      notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
       onGetFree = { viewModel.claimFreeBooster(activeBooster) },
       onBuy = { viewModel.buyAndUseBooster(activeBooster) },
       onDismiss = { viewModel.dismissBoosterShop() },
@@ -706,6 +790,8 @@ fun GameScreen(
       refreshCount = uiState.refreshBoosters,
       vipCount = uiState.vipBoosters,
       notice = uiState.shopNotice,
+      showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
+      notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
       onBuyBooster = { viewModel.buyBoosterFromShop(it) },
       onClaimFreeCoins = { viewModel.addBonusCoins(100) },
       onDismiss = { viewModel.toggleMainShop(false) },
@@ -987,7 +1073,7 @@ private fun UnlockedVipBoosterButton(
 ) {
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
-  val pressScale by animateFloatAsState(if (pressed) 0.92f else if (isSelected) 1.08f else 1f, spring(), label = "vip_btn_scale")
+  val pressScale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(), label = "vip_btn_scale")
   val handBitmap = ImageBitmap.imageResource(id = R.drawable.ic_tutorial_hand)
   val handPulseTransition = rememberInfiniteTransition(label = "vip_hand_pulse")
   val handBob by
@@ -1003,13 +1089,6 @@ private fun UnlockedVipBoosterButton(
       Modifier
         .size(60.dp)
         .scale(pressScale)
-        .then(
-          if (isSelected) {
-            Modifier.border(2.5.dp, GoldCoin, RoundedCornerShape(16.dp))
-          } else {
-            Modifier
-          }
-        )
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         .testTag("booster_vip_button"),
     contentAlignment = Alignment.Center,
@@ -1328,6 +1407,58 @@ private fun AnimatedRoadBeltDashes(
     )
   }
 
+  // Level 7 eye/almond-shaped center ring normalized to the 0.326f top road box (CLOCKWISE)
+  val level7RingCtrlNorm = remember {
+    listOf(
+      0.2535f to 0.6800f,
+      0.2685f to 0.6120f,
+      0.3120f to 0.5580f,
+      0.3735f to 0.5218f,
+      0.4350f to 0.4840f,
+      0.5000f to 0.4641f,
+      0.5650f to 0.4840f,
+      0.6262f to 0.5223f,
+      0.6880f to 0.5580f,
+      0.7315f to 0.6120f,
+      0.7455f to 0.6800f,
+      0.7190f to 0.7533f,
+      0.6500f to 0.8220f,
+      0.5720f to 0.8730f,
+      0.5000f to 0.8956f,
+      0.4280f to 0.8730f,
+      0.3500f to 0.8220f,
+      0.2810f to 0.7533f,
+    )
+  }
+
+  // Level 8 rounded-triangle center ring normalized to the 0.326f top road box (CLOCKWISE)
+  val level8RingCtrlNorm = remember {
+    listOf(
+      0.2506f to 0.7300f,
+      0.2768f to 0.6569f,
+      0.3125f to 0.5881f,
+      0.3573f to 0.5230f,
+      0.4094f to 0.4678f,
+      0.4560f to 0.4360f,
+      0.5000f to 0.4240f,
+      0.5475f to 0.4384f,
+      0.6072f to 0.4833f,
+      0.6557f to 0.5408f,
+      0.6978f to 0.6071f,
+      0.7316f to 0.6778f,
+      0.7510f to 0.7360f,
+      0.7450f to 0.7940f,
+      0.7120f to 0.8480f,
+      0.6520f to 0.8800f,
+      0.5760f to 0.8950f,
+      0.5000f to 0.8970f,
+      0.4240f to 0.8950f,
+      0.3480f to 0.8780f,
+      0.2850f to 0.8440f,
+      0.2540f to 0.7940f,
+    )
+  }
+
   val pathCache = remember { RoadDashPathCache() }
 
   Canvas(modifier = modifier) {
@@ -1338,6 +1469,8 @@ private fun AnimatedRoadBeltDashes(
     if (pathCache.width != w || pathCache.height != h || pathCache.trackShape != trackShape) {
       val ring =
         when (trackShape) {
+          TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> buildClosedRoadRingDashPath(level8RingCtrlNorm, w, h)
+          TrackLoopShape.LEVEL7_EYE_LOOP -> buildClosedRoadRingDashPath(level7RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL5_BOOT_LOOP -> buildClosedRoadRingDashPath(level5RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL4_HEART_LOOP -> buildClosedRoadRingDashPath(level4RingCtrlNorm, w, h)
           TrackLoopShape.LEVEL2_ROUNDED_OVAL -> buildClosedRoadRingDashPath(level2RingCtrlNorm, w, h)
@@ -1391,6 +1524,32 @@ private fun AnimatedRoadBeltDashes(
       )
 
     when (trackShape) {
+      TrackLoopShape.LEVEL8_TRIANGLE_LOOP -> {
+        // Mask out static dashes baked into game_road_loop_level8 center loop so only clockwise animated dashes show
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFF464D65),
+          style = Stroke(width = 7.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFFD8E0F2).copy(alpha = 0.88f),
+          style = ringDashStroke,
+        )
+      }
+      TrackLoopShape.LEVEL7_EYE_LOOP -> {
+        // Mask out static dashes baked into game_road_loop_level7 center loop so only clockwise animated dashes show
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFF454F67),
+          style = Stroke(width = 7.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = pathCache.ringPath,
+          color = Color(0xFFD8E0F2).copy(alpha = 0.88f),
+          style = ringDashStroke,
+        )
+      }
       TrackLoopShape.LEVEL5_BOOT_LOOP -> {
         // Mask out static dashes baked into game_road_loop_level5 center loop so only clockwise animated dashes show
         drawPath(

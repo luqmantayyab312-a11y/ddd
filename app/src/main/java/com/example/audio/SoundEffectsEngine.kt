@@ -2,7 +2,6 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.MediaMetadataRetriever
 import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
@@ -14,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,7 +71,9 @@ class SoundEffectsEngine(context: Context) {
   private val busTapId = loadRaw(context, R.raw.sfx_bus_tap)
   private val passengerPopId = loadRaw(context, R.raw.sfx_passenger_sit)
   private val busFullId = loadRaw(context, R.raw.sfx_bus_full)
+  private val busDepartId = loadRaw(context, R.raw.sfx_bus_full)
   private val busCollisionId = loadRaw(context, R.raw.sfx_bus_collision)
+  private val takBumpId = busCollisionId
   private val levelWinId = loadRaw(context, R.raw.sfx_level_win)
   private val levelApplauseId = loadRaw(context, R.raw.sfx_level_applause)
   private val unlockId = busFullId
@@ -79,55 +81,48 @@ class SoundEffectsEngine(context: Context) {
   private val levelLoseId = loadRaw(context, R.raw.sfx_level_lose)
   private val helicopterFlyId = loadRaw(context, R.raw.sfx_helicopter_fly)
 
-  private val passengerStepIntervalMs: Long = resolvePassengerStepMs(context)
+  private val passengerStepIntervalMs: Long = PASSENGER_STEP_INTERVAL_MS
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-  private val passengerSitChannel = Channel<Unit>(capacity = 32)
-  @Volatile private var lastPassengerStreamId: Int = 0
+  private val passengerSitChannel =
+    Channel<Int>(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
   @Volatile private var lastPassengerPlayTimeMs: Long = 0L
+  @Volatile private var passengerPopPending: Boolean = false
   @Volatile private var helicopterStreamId: Int = 0
   @Volatile private var pendingHelicopterLoop: Boolean = false
 
   init {
     scope.launch {
-      for (event in passengerSitChannel) {
-        if (!soundEnabled || passengerPopId == 0) continue
+      while (true) {
+        val queued = passengerSitChannel.tryReceive().getOrNull()
+        val combo =
+          if (queued != null) {
+            queued
+          } else {
+            passengerPopPending = false
+            passengerSitChannel.receiveCatching().getOrNull() ?: break
+          }
+        passengerPopPending = true
+        if (!soundEnabled || passengerPopId == 0) {
+          passengerPopPending = false
+          continue
+        }
         val nowMs = System.nanoTime() / 1_000_000L
         val waitMs = passengerStepIntervalMs - (nowMs - lastPassengerPlayTimeMs)
         if (waitMs > 0L) {
           delay(waitMs)
         }
-        if (!soundEnabled) continue
+        if (!soundEnabled) {
+          passengerPopPending = false
+          continue
+        }
         val pool = soundPool ?: continue
         try {
-          val prevStream = lastPassengerStreamId
-          if (prevStream != 0) {
-            pool.stop(prevStream)
-          }
-          lastPassengerStreamId = pool.play(passengerPopId, 0.92f, 0.92f, 1, 0, 1.0f)
+          val rate = PASSENGER_POP_RATES[combo.coerceAtLeast(0) % PASSENGER_POP_RATES.size]
+          pool.play(passengerPopId, 0.88f, 0.88f, 2, 0, rate)
           lastPassengerPlayTimeMs = System.nanoTime() / 1_000_000L
         } catch (_: Throwable) {
           // Ignore audio playback errors gracefully in constrained or headless environments
         }
-      }
-    }
-  }
-
-  private fun resolvePassengerStepMs(context: Context): Long {
-    val retriever = MediaMetadataRetriever()
-    return try {
-      context.resources.openRawResourceFd(R.raw.sfx_passenger_sit).use { afd ->
-        retriever.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-        val durationMs =
-          retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-        (durationMs ?: 160L).coerceIn(130L, 220L)
-      }
-    } catch (_: Throwable) {
-      160L
-    } finally {
-      try {
-        retriever.release()
-      } catch (_: Throwable) {
-        // Ignore release errors
       }
     }
   }
@@ -141,22 +136,27 @@ class SoundEffectsEngine(context: Context) {
     }
   }
 
-  private fun playSample(soundId: Int, volume: Float = 1.0f, rate: Float = 1.0f) {
+  private fun playSample(
+    soundId: Int,
+    volume: Float = 1.0f,
+    rate: Float = 1.0f,
+    priority: Int = 1,
+  ) {
     if (!soundEnabled || soundId == 0) return
     val pool = soundPool ?: return
     try {
-      pool.play(soundId, volume, volume, 1, 0, rate)
+      pool.play(soundId, volume, volume, priority, 0, rate)
     } catch (_: Throwable) {
       // Ignore audio playback errors gracefully in constrained or headless environments
     }
   }
 
   fun playClick() {
-    playSample(buttonClickId, volume = 0.95f)
+    playSample(buttonClickId, volume = 1.0f, priority = 2)
   }
 
   fun playPauseClick() {
-    playSample(pauseClickId, volume = 0.95f)
+    playSample(pauseClickId, volume = 1.0f, priority = 2)
   }
 
   fun playBusTap() {
@@ -172,13 +172,38 @@ class SoundEffectsEngine(context: Context) {
     vibrate(55L)
   }
 
+  fun playTakBump() {
+    playSample(takBumpId, volume = 1.0f, priority = 2)
+    vibrate(55L)
+  }
+
   fun playWhoosh() {
     playSample(busTapId, volume = 0.92f)
   }
 
-  fun playPop(@Suppress("UNUSED_PARAMETER") combo: Int) {
+  fun playPop(combo: Int) {
     if (!soundEnabled || passengerPopId == 0) return
-    passengerSitChannel.trySend(Unit)
+    passengerPopPending = true
+    passengerSitChannel.trySend(combo)
+  }
+
+  fun playBusDepart() {
+    if (!soundEnabled || busDepartId == 0) return
+    vibrate(35L)
+    scope.launch {
+      delay(80L)
+      var waitedMs = 0L
+      while (passengerPopPending && waitedMs < 180L) {
+        delay(20L)
+        waitedMs += 20L
+      }
+      val sinceLastPop = (System.nanoTime() / 1_000_000L) - lastPassengerPlayTimeMs
+      val gapRemaining = (80L - sinceLastPop).coerceIn(0L, 80L)
+      if (gapRemaining > 0L) {
+        delay(gapRemaining)
+      }
+      playSample(busDepartId, volume = 1.0f, priority = 3)
+    }
   }
 
   fun playDing() {
@@ -268,5 +293,10 @@ class SoundEffectsEngine(context: Context) {
     } catch (_: Throwable) {
       // Ignore release issues
     }
+  }
+
+  private companion object {
+    const val PASSENGER_STEP_INTERVAL_MS = 95L
+    val PASSENGER_POP_RATES = floatArrayOf(0.96f, 0.90f, 0.93f, 1.00f, 0.94f)
   }
 }

@@ -96,4 +96,10 @@
     <string name="shop_coin_tile_100000_amount">100000</string>
     <string name="settings_reset_progress_button">Reset Progress</string>
     <string name="settings_reset_progress_desc">Reset progress to Level 1</string>
+    <string name="settings_select_level_button">Select Level</string>
+    <string name="settings_select_level_desc">Open level selector</string>
+    <string name="select_level_title">Select Level</string>
+    <string name="select_level_go_button">GO</string>
+    <string name="select_level_input_label">Level</string>
+    <string name="not_enough_coins_desc">Not enough coins</string>
 </resources>

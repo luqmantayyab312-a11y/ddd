@@ -62,15 +62,18 @@ class MainActivity : ComponentActivity() {
         val gameViewModel: GameViewModel = viewModel()
         val progress by gameViewModel.progress.collectAsStateWithLifecycle()
         val uiState by gameViewModel.uiState.collectAsStateWithLifecycle()
-        var inGame by rememberSaveable { mutableStateOf(true) }
-        var didLaunchLevel4 by rememberSaveable { mutableStateOf(false) }
+        var inGame by rememberSaveable { mutableStateOf(false) }
+        var didLaunchSavedLevel by rememberSaveable { mutableStateOf(false) }
         var pendingTransitionTarget by remember { mutableStateOf<Pair<Boolean, Int?>?>(null) }
+        var pendingIsJump by remember { mutableStateOf(false) }
+        var pendingIsFreshStart by remember { mutableStateOf(false) }
         val irisOpenFraction = remember { Animatable(1f) }
 
         LaunchedEffect(Unit) {
-          if (!didLaunchLevel4) {
-            didLaunchLevel4 = true
-            gameViewModel.openLevelDirectly(4)
+          if (!didLaunchSavedLevel) {
+            val resumedMidLevel = gameViewModel.startSavedLevelIfNeeded()
+            inGame = resumedMidLevel
+            didLaunchSavedLevel = true
           }
         }
 
@@ -83,8 +86,14 @@ class MainActivity : ComponentActivity() {
           )
           val (goToGame, levelNum) = target
           if (goToGame && levelNum != null) {
-            gameViewModel.startLevel(levelNum)
+            when {
+              pendingIsJump -> gameViewModel.jumpToLevel(levelNum, playClickSound = false)
+              pendingIsFreshStart -> gameViewModel.startLevel(levelNum)
+              else -> gameViewModel.startOrResumeLevel(levelNum)
+            }
           }
+          pendingIsJump = false
+          pendingIsFreshStart = false
           inGame = goToGame
           delay(110L)
           irisOpenFraction.animateTo(
@@ -98,13 +107,27 @@ class MainActivity : ComponentActivity() {
           LocalPlayButtonClick provides { gameViewModel.soundEngine.playClick() },
         ) {
           Box(modifier = Modifier.fillMaxSize()) {
-          if (!inGame) {
+          if (!didLaunchSavedLevel) {
+            Box(modifier = Modifier.fillMaxSize())
+          } else if (!inGame) {
             HomeScreen(
               progress = progress,
               shopNotice = uiState.shopNotice,
+              showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
+              notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
               onPlayLevel = { level ->
                 if (pendingTransitionTarget == null) {
                   gameViewModel.soundEngine.playClick()
+                  pendingIsJump = false
+                  pendingIsFreshStart = false
+                  pendingTransitionTarget = true to level
+                }
+              },
+              onSelectLevel = { level ->
+                if (pendingTransitionTarget == null) {
+                  gameViewModel.soundEngine.playClick()
+                  pendingIsJump = true
+                  pendingIsFreshStart = false
                   pendingTransitionTarget = true to level
                 }
               },
@@ -120,6 +143,8 @@ class MainActivity : ComponentActivity() {
               onResetToLevel1 = {
                 if (pendingTransitionTarget == null) {
                   gameViewModel.resetProgressToLevel1()
+                  pendingIsJump = false
+                  pendingIsFreshStart = true
                   pendingTransitionTarget = true to 1
                 }
               },
@@ -132,7 +157,10 @@ class MainActivity : ComponentActivity() {
               viewModel = gameViewModel,
               onNavigateHome = {
                 if (pendingTransitionTarget == null) {
+                  gameViewModel.saveMidLevelProgressIfActive()
                   gameViewModel.soundEngine.playClick()
+                  pendingIsJump = false
+                  pendingIsFreshStart = false
                   pendingTransitionTarget = false to null
                 }
               },

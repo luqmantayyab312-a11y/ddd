@@ -50,14 +50,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -104,6 +108,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1537,6 +1542,8 @@ fun LoseLevelDialog(
   levelNumber: Int = 1,
   @Suppress("UNUSED_PARAMETER") coins: Int,
   notice: String?,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   onRetry: () -> Unit,
   onRevive: () -> Unit,
   onReviveFree: () -> Unit = onRevive,
@@ -1886,6 +1893,12 @@ fun LoseLevelDialog(
         }
       }
     }
+
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
   }
 }
 
@@ -1899,6 +1912,7 @@ fun PauseDialog(
   passengerHeadScale: Float = 1.0f,
   passengerWidthScale: Float = 1.0f,
   passengerHeightScale: Float = 1.0f,
+  currentLevel: Int = 1,
   onToggleSound: (Boolean) -> Unit,
   onToggleVibration: (Boolean) -> Unit,
   onToggleCloudSave: (Boolean) -> Unit,
@@ -1911,6 +1925,7 @@ fun PauseDialog(
   onOpenSupport: () -> Unit,
   onResume: () -> Unit,
   onRestart: () -> Unit,
+  onSelectLevel: ((Int) -> Unit)? = null,
   onHome: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1923,6 +1938,7 @@ fun PauseDialog(
     passengerHeadScale = passengerHeadScale,
     passengerWidthScale = passengerWidthScale,
     passengerHeightScale = passengerHeightScale,
+    currentLevel = currentLevel,
     onToggleSound = onToggleSound,
     onToggleVibration = onToggleVibration,
     onToggleCloudSave = onToggleCloudSave,
@@ -1935,6 +1951,7 @@ fun PauseDialog(
     onOpenSupport = onOpenSupport,
     onDismiss = onResume,
     onRestart = onRestart,
+    onSelectLevel = onSelectLevel,
     onHome = onHome,
     modifier = modifier,
   )
@@ -1950,6 +1967,7 @@ fun SettingsPopupOverlay(
   passengerHeadScale: Float = 1.0f,
   passengerWidthScale: Float = 1.0f,
   passengerHeightScale: Float = 1.0f,
+  currentLevel: Int = 1,
   onToggleSound: (Boolean) -> Unit,
   onToggleVibration: (Boolean) -> Unit,
   onToggleCloudSave: (Boolean) -> Unit,
@@ -1962,6 +1980,7 @@ fun SettingsPopupOverlay(
   onOpenSupport: () -> Unit,
   onDismiss: () -> Unit,
   onRestart: () -> Unit,
+  onSelectLevel: ((Int) -> Unit)? = null,
   onHome: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -1970,6 +1989,7 @@ fun SettingsPopupOverlay(
   val cardPopScale = remember { Animatable(0.76f) }
   val playButtonClick = LocalPlayButtonClick.current
   var showLevelsPanel by remember { mutableStateOf(false) }
+  var showLevelJumpDialog by remember { mutableStateOf(false) }
   var showPassengerTuner by remember { mutableStateOf(false) }
   var isAdjustingPassengerSize by remember { mutableStateOf(false) }
   var activeLegalDoc by remember { mutableStateOf<String?>(null) }
@@ -1985,11 +2005,15 @@ fun SettingsPopupOverlay(
     showPassengerTuner = false
   }
 
-  BackHandler(enabled = !showPassengerTuner && activeLegalDoc != null) {
+  BackHandler(enabled = !showPassengerTuner && showLevelJumpDialog) {
+    showLevelJumpDialog = false
+  }
+
+  BackHandler(enabled = !showPassengerTuner && !showLevelJumpDialog && activeLegalDoc != null) {
     activeLegalDoc = null
   }
 
-  BackHandler(enabled = !showPassengerTuner && activeLegalDoc == null && showLevelsPanel) {
+  BackHandler(enabled = !showPassengerTuner && !showLevelJumpDialog && activeLegalDoc == null && showLevelsPanel) {
     showLevelsPanel = false
   }
 
@@ -2031,7 +2055,12 @@ fun SettingsPopupOverlay(
           interactionSource = backdropInteraction,
           indication = null,
           onClick = {
-            if (showPassengerTuner) showPassengerTuner = false else onDismiss()
+            if (showPassengerTuner) {
+              playButtonClick()
+              showPassengerTuner = false
+            } else {
+              onDismiss()
+            }
           },
         )
         .windowInsetsPadding(WindowInsets.statusBars)
@@ -2284,89 +2313,168 @@ fun SettingsPopupOverlay(
       // - In-game Pause (onHome != null): 4 uniform glossy green pills -> Home, Resume, Replay, Support (no Language button)
       // - Home Settings (isHomeSettings): Support + Language
       if (onHome != null) {
-        val pillBtnW = cardW * 0.340f
+        val pillBtnW = cardW * 0.345f
         val pillVisualH = pillBtnW * (79f / 202f)
         val pillTouchH = maxOf(48.dp, pillVisualH)
-        val pillX = (cardW - pillBtnW) * 0.5f
-        val zoneTop = cardH * 0.328f
-        val zoneBottom = cardH * 0.744f
-        val firstCenterY = zoneTop + pillTouchH * 0.5f
-        val lastCenterY = zoneBottom - pillTouchH * 0.5f
-        val pauseButtons =
-          listOf(
-            PausePillSpec(
-              label = "Home",
-              drawableRes = R.drawable.btn_pause_pill_red,
-              outlineColor = Color(0xFF7A0000),
-              shadowColor = Color(0xFF4F0000),
-              testTag = "pause_home_button",
-              action = onHome,
-            ),
-            PausePillSpec(
-              label = "Resume",
-              drawableRes = R.drawable.btn_pause_pill,
-              outlineColor = Color(0xFF0A5C00),
-              shadowColor = Color(0xFF063D00),
-              testTag = "pause_resume_button",
-              action = onDismiss,
-            ),
-            PausePillSpec(
-              label = "Replay",
-              drawableRes = R.drawable.btn_pause_pill_orange,
-              outlineColor = Color(0xFF8A2E00),
-              shadowColor = Color(0xFF5A1C00),
-              testTag = "restart_button",
-              action = onRestart,
-            ),
-            PausePillSpec(
-              label = "Support",
-              drawableRes = R.drawable.btn_pause_pill_purple,
-              outlineColor = Color(0xFF4D007A),
-              shadowColor = Color(0xFF310052),
-              testTag = "settings_support_button",
-              action = onOpenSupport,
-            ),
-          )
-        pauseButtons.forEachIndexed { idx, spec ->
-          val centerY = firstCenterY + (lastCenterY - firstCenterY) * (idx / 3f)
+        val row1Y = cardH * 0.344f
+        val row2Y = cardH * 0.464f
+        val selectLevelY = cardH * 0.592f
+
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .offset(y = row1Y)
+              .alpha(otherChromeAlpha),
+          horizontalArrangement = Arrangement.spacedBy(cardW * 0.045f, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           PausePillButton(
-            label = spec.label,
-            drawableRes = spec.drawableRes,
-            outlineColor = spec.outlineColor,
-            shadowColor = spec.shadowColor,
+            label = "Resume",
+            drawableRes = R.drawable.btn_pause_pill,
+            outlineColor = Color(0xFF0A5C00),
+            shadowColor = Color(0xFF063D00),
             pillWidth = pillBtnW,
             pillVisualHeight = pillVisualH,
-            onClick = spec.action,
-            testTag = spec.testTag,
+            onClick = onDismiss,
+            testTag = "pause_resume_button",
+            modifier = Modifier.size(width = pillBtnW, height = pillTouchH),
+          )
+          PausePillButton(
+            label = "Replay",
+            drawableRes = R.drawable.btn_pause_pill_orange,
+            outlineColor = Color(0xFF8A2E00),
+            shadowColor = Color(0xFF5A1C00),
+            pillWidth = pillBtnW,
+            pillVisualHeight = pillVisualH,
+            onClick = onRestart,
+            testTag = "restart_button",
+            modifier = Modifier.size(width = pillBtnW, height = pillTouchH),
+          )
+        }
+
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .offset(y = row2Y)
+              .alpha(otherChromeAlpha),
+          horizontalArrangement = Arrangement.spacedBy(cardW * 0.045f, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          PausePillButton(
+            label = "Home",
+            drawableRes = R.drawable.btn_pause_pill_red,
+            outlineColor = Color(0xFF7A0000),
+            shadowColor = Color(0xFF4F0000),
+            pillWidth = pillBtnW,
+            pillVisualHeight = pillVisualH,
+            onClick = onHome,
+            testTag = "pause_home_button",
+            modifier = Modifier.size(width = pillBtnW, height = pillTouchH),
+          )
+          PausePillButton(
+            label = "Support",
+            drawableRes = R.drawable.btn_pause_pill_purple,
+            outlineColor = Color(0xFF4D007A),
+            shadowColor = Color(0xFF310052),
+            pillWidth = pillBtnW,
+            pillVisualHeight = pillVisualH,
+            onClick = onOpenSupport,
+            testTag = "settings_support_button",
+            modifier = Modifier.size(width = pillBtnW, height = pillTouchH),
+          )
+        }
+
+        if (onSelectLevel != null) {
+          val selectW = cardW * 0.68f
+          val selectVisualH = maxOf(42.dp, cardH * 0.088f)
+          val selectTouchH = maxOf(48.dp, selectVisualH)
+          val selectX = (cardW - selectW) * 0.5f
+          val selectLabel = stringResource(R.string.settings_select_level_button)
+          val selectDesc = stringResource(R.string.settings_select_level_desc)
+
+          SelectLevelPillButton(
+            label = "$selectLabel (L$currentLevel)",
+            contentDescription = selectDesc,
+            pillWidth = selectW,
+            pillVisualHeight = selectVisualH,
+            onClick = {
+              playButtonClick()
+              showLevelJumpDialog = true
+            },
+            testTag = "pause_select_level_button",
             modifier =
               Modifier
-                .offset(x = pillX, y = centerY - pillTouchH * 0.5f)
-                .size(width = pillBtnW, height = pillTouchH)
+                .offset(x = selectX, y = selectLevelY)
+                .size(width = selectW, height = selectTouchH)
                 .alpha(otherChromeAlpha),
           )
         }
       } else {
-        val stackBtnW = cardW * 0.37f
-        val stackBtnVisualH = stackBtnW * (74f / 202f)
-        val stackBtnH = maxOf(48.dp, stackBtnVisualH)
-        val stackX = (cardW - stackBtnW) * 0.5f
+        val topPairW = cardW * 0.365f
+        val topPairVisualH = topPairW * (74f / 202f)
+        val topPairTouchH = maxOf(48.dp, topPairVisualH)
         val supportY = cardH * 0.436f
 
-        PausePillButton(
-          label = "Support",
-          drawableRes = R.drawable.btn_pause_pill_gold,
-          outlineColor = Color(0xFF8C3C00),
-          shadowColor = Color(0xFF562100),
-          pillWidth = stackBtnW,
-          pillVisualHeight = stackBtnVisualH,
-          onClick = onOpenSupport,
-          testTag = "settings_support_button",
-          modifier =
-            Modifier
-              .offset(x = stackX, y = supportY)
-              .size(width = stackBtnW, height = stackBtnH)
-              .alpha(otherChromeAlpha),
-        )
+        if (onSelectLevel != null) {
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .offset(y = supportY)
+                .alpha(otherChromeAlpha),
+            horizontalArrangement = Arrangement.spacedBy(cardW * 0.04f, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            PausePillButton(
+              label = "Support",
+              drawableRes = R.drawable.btn_pause_pill_gold,
+              outlineColor = Color(0xFF8C3C00),
+              shadowColor = Color(0xFF562100),
+              pillWidth = topPairW,
+              pillVisualHeight = topPairVisualH,
+              onClick = onOpenSupport,
+              testTag = "settings_support_button",
+              modifier = Modifier.size(width = topPairW, height = topPairTouchH),
+            )
+            val selectLabel = stringResource(R.string.settings_select_level_button)
+            val selectDesc = stringResource(R.string.settings_select_level_desc)
+            SelectLevelPillButton(
+              label = selectLabel,
+              contentDescription = selectDesc,
+              pillWidth = cardW * 0.40f,
+              pillVisualHeight = topPairVisualH,
+              onClick = {
+                playButtonClick()
+                showLevelJumpDialog = true
+              },
+              testTag = "home_select_level_button",
+              modifier = Modifier.size(width = cardW * 0.40f, height = topPairTouchH),
+            )
+          }
+        } else {
+          val stackBtnW = cardW * 0.37f
+          val stackBtnVisualH = stackBtnW * (74f / 202f)
+          val stackBtnH = maxOf(48.dp, stackBtnVisualH)
+          val stackX = (cardW - stackBtnW) * 0.5f
+
+          PausePillButton(
+            label = "Support",
+            drawableRes = R.drawable.btn_pause_pill_gold,
+            outlineColor = Color(0xFF8C3C00),
+            shadowColor = Color(0xFF562100),
+            pillWidth = stackBtnW,
+            pillVisualHeight = stackBtnVisualH,
+            onClick = onOpenSupport,
+            testTag = "settings_support_button",
+            modifier =
+              Modifier
+                .offset(x = stackX, y = supportY)
+                .size(width = stackBtnW, height = stackBtnH)
+                .alpha(otherChromeAlpha),
+          )
+        }
 
         val resetPillW = cardW * 0.62f
         val resetPillVisualH = maxOf(42.dp, cardH * 0.105f)
@@ -2835,6 +2943,29 @@ fun SettingsPopupOverlay(
               color = Color(0xFF28416B),
             )
           }
+        }
+      }
+      AnimatedVisibility(
+        visible = showLevelJumpDialog && onSelectLevel != null,
+        enter = fadeIn(animationSpec = tween(160)) + scaleIn(initialScale = 0.92f),
+        exit = fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.92f),
+        modifier =
+          Modifier
+            .align(Alignment.Center)
+            .size(width = cardW * 0.88f, height = cardH * (if (isHomeSettings) 0.76f else 0.64f)),
+      ) {
+        if (onSelectLevel != null) {
+          SelectLevelDialogCard(
+            currentLevel = currentLevel,
+            onSelectLevel = { chosenLevel ->
+              showLevelJumpDialog = false
+              onSelectLevel(chosenLevel)
+            },
+            onDismiss = {
+              playButtonClick()
+              showLevelJumpDialog = false
+            },
+          )
         }
       }
     }
@@ -3326,6 +3457,343 @@ private fun ResetProgressPillButton(
 }
 
 @Composable
+private fun SelectLevelPillButton(
+  label: String,
+  contentDescription: String,
+  pillWidth: Dp,
+  pillVisualHeight: Dp,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(), label = "${testTag}_scale")
+
+  Box(
+    modifier =
+      modifier
+        .scale(scale)
+        .clickable(
+          interactionSource = interaction,
+          indication = null,
+          onClick = onClick,
+        )
+        .semantics { this.contentDescription = contentDescription }
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .size(width = pillWidth, height = pillVisualHeight)
+          .clip(RoundedCornerShape(50))
+          .background(Color.White)
+          .padding(2.5.dp)
+          .clip(RoundedCornerShape(50))
+          .background(Color(0xFF0A397A))
+          .padding(bottom = 3.5.dp)
+          .clip(RoundedCornerShape(50))
+          .background(
+            Brush.verticalGradient(
+              colors = listOf(Color(0xFF42B8FF), Color(0xFF1A78F0), Color(0xFF0E58C8)),
+            ),
+          )
+          .border(1.5.dp, Color(0xFF0D4494), RoundedCornerShape(50)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .padding(horizontal = 8.dp, vertical = 2.5.dp)
+            .fillMaxWidth()
+            .height(pillVisualHeight * 0.28f)
+            .clip(RoundedCornerShape(50))
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.52f), Color.White.copy(alpha = 0.08f)),
+              ),
+            ),
+      )
+
+      val labelStyle =
+        MaterialTheme.typography.titleMedium.copy(
+          fontFamily = LilitaOneFontFamily,
+          fontSize = (pillVisualHeight.value * 0.40f).coerceIn(13f, 18f).sp,
+          fontWeight = FontWeight.Normal,
+          letterSpacing = 0.2.sp,
+        )
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.PlayArrow,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size((pillVisualHeight.value * 0.44f).coerceIn(16f, 20f).dp),
+        )
+        Box(contentAlignment = Alignment.Center) {
+          Text(
+            text = label,
+            style = labelStyle.copy(drawStyle = Stroke(width = 6.5f, join = StrokeJoin.Round)),
+            color = Color(0xFF062552),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.offset(y = 0.9.dp),
+          )
+          Text(
+            text = label,
+            style = labelStyle,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.offset(y = (-0.5).dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SelectLevelDialogCard(
+  currentLevel: Int,
+  onSelectLevel: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var customLevelText by remember(currentLevel) { mutableStateOf(currentLevel.toString()) }
+  val parsedLevel = customLevelText.toIntOrNull()?.coerceIn(1, 999) ?: currentLevel
+  val cardInteraction = remember { MutableInteractionSource() }
+  val titleText = stringResource(R.string.select_level_title)
+  val goText = stringResource(R.string.select_level_go_button)
+  val inputLabel = stringResource(R.string.select_level_input_label)
+  val playButtonClick = LocalPlayButtonClick.current
+
+  Column(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .clip(RoundedCornerShape(22.dp))
+        .background(
+          Brush.verticalGradient(
+            colors = listOf(Color(0xFFFCF4E8), Color(0xFFF3DEC0)),
+          ),
+        )
+        .border(width = 3.dp, color = Color(0xFF2475E6), shape = RoundedCornerShape(22.dp))
+        .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+        .padding(14.dp)
+        .testTag("select_level_dialog"),
+    verticalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = titleText,
+        style =
+          MaterialTheme.typography.titleMedium.copy(
+            fontFamily = LilitaOneFontFamily,
+            fontSize = 20.sp,
+          ),
+        color = Color(0xFF163569),
+      )
+      Box(
+        modifier =
+          Modifier
+            .size(48.dp)
+            .clickable {
+              playButtonClick()
+              onDismiss()
+            }
+            .semantics { contentDescription = "Close $titleText" }
+            .testTag("select_level_close_button"),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.btn_panel_close_red),
+          contentDescription = null,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.size(30.dp),
+        )
+      }
+    }
+
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      val rows = listOf(listOf(1, 2, 3), listOf(4, 5, 6))
+      for (rowLevels in rows) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          for (lvl in rowLevels) {
+            val isCurrent = lvl == currentLevel
+            Box(
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(
+                    Brush.verticalGradient(
+                      colors =
+                        if (isCurrent) {
+                          listOf(Color(0xFF42DC5A), Color(0xFF15A82C))
+                        } else {
+                          listOf(Color(0xFF42B8FF), Color(0xFF1A78F0))
+                        },
+                    ),
+                  )
+                  .border(
+                    width = 2.dp,
+                    color = if (isCurrent) Color(0xFF0A6618) else Color(0xFF0D4494),
+                    shape = RoundedCornerShape(14.dp),
+                  )
+                  .clickable { onSelectLevel(lvl) }
+                  .testTag("select_level_quick_$lvl"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "Level $lvl",
+                style =
+                  MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = FredokaFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                  ),
+                color = Color.White,
+                maxLines = 1,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF2475E6))
+            .clickable {
+              playButtonClick()
+              val next = (parsedLevel - 1).coerceAtLeast(1)
+              customLevelText = next.toString()
+            }
+            .semantics { contentDescription = "Decrease level" }
+            .testTag("select_level_minus"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "−",
+          style =
+            MaterialTheme.typography.titleMedium.copy(
+              fontFamily = FredokaFontFamily,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 20.sp,
+            ),
+          color = Color.White,
+        )
+      }
+
+      OutlinedTextField(
+        value = customLevelText,
+        onValueChange = { raw ->
+          val digits = raw.filter { it.isDigit() }.take(3)
+          customLevelText = digits
+        },
+        singleLine = true,
+        label = {
+          Text(
+            text = inputLabel,
+            fontSize = 11.sp,
+            fontFamily = FredokaFontFamily,
+          )
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color(0xFF2475E6),
+            unfocusedBorderColor = Color(0xFFB38E63),
+            focusedTextColor = Color(0xFF163569),
+            unfocusedTextColor = Color(0xFF163569),
+          ),
+        modifier = Modifier.weight(1f).testTag("select_level_input"),
+      )
+
+      Box(
+        modifier =
+          Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF2475E6))
+            .clickable {
+              playButtonClick()
+              val next = (parsedLevel + 1).coerceAtMost(999)
+              customLevelText = next.toString()
+            }
+            .semantics { contentDescription = "Increase level" }
+            .testTag("select_level_plus"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "+",
+          style =
+            MaterialTheme.typography.titleMedium.copy(
+              fontFamily = FredokaFontFamily,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 20.sp,
+            ),
+          color = Color.White,
+        )
+      }
+
+      Box(
+        modifier =
+          Modifier
+            .height(48.dp)
+            .widthIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(Color(0xFF42DC5A), Color(0xFF15A82C)),
+              ),
+            )
+            .border(2.dp, Color(0xFF0A6618), RoundedCornerShape(12.dp))
+            .clickable { onSelectLevel(parsedLevel) }
+            .padding(horizontal = 12.dp)
+            .testTag("select_level_go_button"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = goText,
+          style =
+            MaterialTheme.typography.titleSmall.copy(
+              fontFamily = LilitaOneFontFamily,
+              fontSize = 16.sp,
+            ),
+          color = Color.White,
+        )
+      }
+    }
+  }
+}
+
+@Composable
 fun SettingToggleRow(
   label: String,
   checked: Boolean,
@@ -3408,10 +3876,80 @@ private fun HelpStepRow(step: String, title: String, desc: String) {
 }
 
 @Composable
+fun NotEnoughCoinsBannerOverlay(
+  visible: Boolean,
+  eventId: Long = 0L,
+  modifier: Modifier = Modifier,
+) {
+  val pulseScale = remember { Animatable(1f) }
+  LaunchedEffect(visible, eventId) {
+    if (visible && eventId > 0L) {
+      pulseScale.snapTo(0.88f)
+      pulseScale.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+          ),
+      )
+    }
+  }
+
+  AnimatedVisibility(
+    visible = visible,
+    enter =
+      fadeIn(animationSpec = tween(140)) +
+        scaleIn(
+          initialScale = 0.88f,
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioMediumBouncy,
+              stiffness = Spring.StiffnessMedium,
+            ),
+        ),
+    exit = fadeOut(animationSpec = tween(240)),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .height(98.dp)
+          .background(
+            Brush.verticalGradient(
+              0.00f to Color.Transparent,
+              0.22f to Color.Black.copy(alpha = 0.44f),
+              0.50f to Color.Black.copy(alpha = 0.62f),
+              0.78f to Color.Black.copy(alpha = 0.44f),
+              1.00f to Color.Transparent,
+            ),
+          )
+          .testTag("not_enough_coins_overlay"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Image(
+        painter = painterResource(id = R.drawable.banner_not_enough_coins),
+        contentDescription = stringResource(R.string.not_enough_coins_desc),
+        contentScale = ContentScale.Fit,
+        modifier =
+          Modifier
+            .fillMaxWidth(0.78f)
+            .widthIn(max = 310.dp)
+            .scale(pulseScale.value)
+            .testTag("not_enough_coins_banner"),
+      )
+    }
+  }
+}
+
+@Composable
 fun BoosterPurchaseDialog(
   booster: BoosterType,
   coins: Int,
   @Suppress("UNUSED_PARAMETER") notice: String? = null,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   onGetFree: () -> Unit,
   onBuy: () -> Unit,
   onDismiss: () -> Unit,
@@ -3420,8 +3958,29 @@ fun BoosterPurchaseDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    val backdropInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    Box(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .clickable(
+            interactionSource = backdropInteraction,
+            indication = null,
+            onClick = onDismiss,
+          ),
+      contentAlignment = Alignment.Center,
+    ) {
     Column(
-      modifier = Modifier.widthIn(max = 350.dp).fillMaxWidth(0.86f),
+      modifier =
+        Modifier
+          .widthIn(max = 350.dp)
+          .fillMaxWidth(0.86f)
+          .clickable(
+            interactionSource = cardInteraction,
+            indication = null,
+            onClick = {},
+          ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (booster == BoosterType.BOARD) {
@@ -3818,7 +4377,10 @@ fun BoosterPurchaseDialog(
               modifier =
                 Modifier
                   .fillMaxSize()
-                  .padding(horizontal = panelW * 0.05f, vertical = panelH * 0.07f),
+                  .padding(
+                    horizontal = panelW * (if (isRefresh) 0.05f else 0.03f),
+                    vertical = panelH * (if (isRefresh) 0.07f else 0.055f),
+                  ),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.SpaceEvenly,
             ) {
@@ -3828,7 +4390,7 @@ fun BoosterPurchaseDialog(
                 contentScale = ContentScale.Fit,
                 modifier =
                   Modifier
-                    .width(cardW * 0.40f)
+                    .width(cardW * (if (isRefresh) 0.40f else 0.38f))
                     .aspectRatio(iconAspect),
               )
 
@@ -3837,14 +4399,21 @@ fun BoosterPurchaseDialog(
                 style =
                   MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FredokaFontFamily,
-                    fontSize = (cardW.value * 0.054f).coerceIn(15f, 20f).sp,
+                    fontSize =
+                      if (isRefresh) (cardW.value * 0.054f).coerceIn(15f, 20f).sp
+                      else (cardW.value * 0.047f).coerceIn(13f, 17f).sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = (cardW.value * 0.064f).coerceIn(18f, 24f).sp,
+                    lineHeight =
+                      if (isRefresh) (cardW.value * 0.064f).coerceIn(18f, 24f).sp
+                      else (cardW.value * 0.058f).coerceIn(16f, 21f).sp,
                   ),
                 color = Color(0xFF5D3A1A),
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = panelW * 0.03f),
+                maxLines = if (isRefresh) 1 else 2,
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = panelW * (if (isRefresh) 0.03f else 0.02f)),
               )
             }
           }
@@ -4058,6 +4627,13 @@ fun BoosterPurchaseDialog(
         }
       }
     }
+
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
+    }
   }
 }
 
@@ -4183,14 +4759,18 @@ fun ShopDialog(
   @Suppress("UNUSED_PARAMETER") refreshCount: Int,
   @Suppress("UNUSED_PARAMETER") vipCount: Int,
   @Suppress("UNUSED_PARAMETER") notice: String?,
+  showNotEnoughCoins: Boolean = false,
+  notEnoughCoinsEventId: Long = 0L,
   @Suppress("UNUSED_PARAMETER") onBuyBooster: (BoosterType) -> Unit,
   onClaimFreeCoins: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   BackHandler(onBack = onDismiss)
   val backdropInteraction = remember { MutableInteractionSource() }
+  val playButtonClick = LocalPlayButtonClick.current
 
-  Column(
+  Box(modifier = Modifier.fillMaxSize()) {
+    Column(
     modifier =
       Modifier
         .fillMaxSize()
@@ -5200,7 +5780,7 @@ fun ShopDialog(
               .clickable(
                 interactionSource = noAdsPriceInteraction,
                 indication = null,
-                onClick = {},
+                onClick = { playButtonClick() },
               )
               .testTag("shop_no_ads_price_button"),
           contentAlignment = Alignment.Center,
@@ -5705,7 +6285,7 @@ fun ShopDialog(
               .clickable(
                 interactionSource = packPriceInteraction,
                 indication = null,
-                onClick = {},
+                onClick = { playButtonClick() },
               )
               .testTag("shop_no_ads_pack_price_button"),
           contentAlignment = Alignment.Center,
@@ -6237,7 +6817,7 @@ fun ShopDialog(
               .clickable(
                 interactionSource = smallPriceInteraction,
                 indication = null,
-                onClick = {},
+                onClick = { playButtonClick() },
               )
               .testTag("shop_small_pack_price_button"),
           contentAlignment = Alignment.Center,
@@ -6842,7 +7422,7 @@ fun ShopDialog(
               .clickable(
                 interactionSource = specialPriceInteraction,
                 indication = null,
-                onClick = {},
+                onClick = { playButtonClick() },
               )
               .testTag("shop_special_pack_price_button"),
           contentAlignment = Alignment.Center,
@@ -7541,7 +8121,7 @@ fun ShopDialog(
               .clickable(
                 interactionSource = largePriceInteraction,
                 indication = null,
-                onClick = {},
+                onClick = { playButtonClick() },
               )
               .testTag("shop_large_pack_price_button"),
           contentAlignment = Alignment.Center,
@@ -7792,7 +8372,7 @@ fun ShopDialog(
                       .clickable(
                         interactionSource = tileBtnInteraction,
                         indication = null,
-                        onClick = {},
+                        onClick = { playButtonClick() },
                       )
                       .testTag("${tile.tag}_price_button"),
                   contentAlignment = Alignment.Center,
@@ -7863,6 +8443,12 @@ fun ShopDialog(
         }
       }
     }
+    }
+    NotEnoughCoinsBannerOverlay(
+      visible = showNotEnoughCoins,
+      eventId = notEnoughCoinsEventId,
+      modifier = Modifier.align(Alignment.Center),
+    )
   }
 }
 
@@ -7873,6 +8459,7 @@ fun SettingsDialog(
   cloudSaveEnabled: Boolean,
   languageLabel: String,
   passengerSizeScale: Float = 1.0f,
+  currentLevel: Int = 1,
   onToggleSound: (Boolean) -> Unit,
   onToggleVibration: (Boolean) -> Unit,
   onToggleCloudSave: (Boolean) -> Unit,
@@ -7880,6 +8467,7 @@ fun SettingsDialog(
   onChangePassengerSize: (Float) -> Unit = {},
   onOpenSupport: () -> Unit,
   onResetToLevel1: () -> Unit,
+  onSelectLevel: ((Int) -> Unit)? = null,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -7889,6 +8477,7 @@ fun SettingsDialog(
     cloudSaveEnabled = cloudSaveEnabled,
     languageLabel = languageLabel,
     passengerSizeScale = passengerSizeScale,
+    currentLevel = currentLevel,
     onToggleSound = onToggleSound,
     onToggleVibration = onToggleVibration,
     onToggleCloudSave = onToggleCloudSave,
@@ -7897,6 +8486,7 @@ fun SettingsDialog(
     onOpenSupport = onOpenSupport,
     onDismiss = onDismiss,
     onRestart = onResetToLevel1,
+    onSelectLevel = onSelectLevel,
     onHome = null,
     modifier = modifier,
   )

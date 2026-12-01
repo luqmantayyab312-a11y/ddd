@@ -135,13 +135,37 @@ internal fun buildBusExitPath(
   if (isOrthographicLot) {
     val spanX = gridCols.toFloat().coerceAtLeast(4f)
     val spanY = gridRows.toFloat().coerceAtLeast(4f)
-    val fillW = if (gridCols == 12 && gridRows == 13) 0.86f else 0.80f
-    val fillH = if (gridCols == 12 && gridRows == 13) 0.88f else 0.84f
+    val fillW =
+      when {
+        gridCols == 14 && gridRows == 16 -> 0.91f
+        gridCols == 13 && gridRows == 14 -> 0.91f
+        gridCols == 12 && gridRows == 13 -> 0.86f
+        else -> 0.80f
+      }
+    val fillH =
+      when {
+        gridCols == 14 && gridRows == 16 -> 0.965f
+        gridCols == 13 && gridRows == 14 -> 0.975f
+        gridCols == 12 && gridRows == 13 -> 0.88f
+        else -> 0.84f
+      }
     val cellByW = (safeW * fillW) / spanX
     val cellByH = (lotH * fillH) / spanY
     cellPx = min(cellByW, cellByH).coerceIn(14f * density, 44f * density)
-    val centerX = safeW * 0.495f
-    val centerY = lotTop + lotH * 0.515f
+    val centerX =
+      safeW *
+        when {
+          gridCols == 14 && gridRows == 16 -> 0.493f
+          else -> 0.495f
+        }
+    val centerY =
+      lotTop +
+        lotH *
+        when {
+          gridCols == 14 && gridRows == 16 -> 0.484f
+          gridCols == 13 && gridRows == 14 -> 0.478f
+          else -> 0.515f
+        }
     val du = vehicle.startX - gridCols * 0.5f
     val dv = vehicle.startY - gridRows * 0.5f
     startPt = Offset(centerX + du * cellPx, centerY + dv * cellPx)
@@ -194,8 +218,8 @@ internal fun buildBusExitPath(
     )
 
   val entryLaneY = safeH * 0.448f
-  val leftRoadX = safeW * 0.078f
-  val rightRoadX = safeW * 0.922f
+  val leftRoadX = safeW * (if (isOrthographicLot && gridCols >= 13) 0.062f else 0.078f)
+  val rightRoadX = safeW * (if (isOrthographicLot && gridCols >= 13) 0.938f else 0.922f)
   val botRoadY = safeH * 0.895f
   val cornerRadiusPx = (18f / 360f) * safeW
 

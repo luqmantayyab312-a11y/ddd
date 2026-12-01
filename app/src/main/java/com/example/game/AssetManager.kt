@@ -67,20 +67,36 @@ class AssetManager(context: Context) {
         )
       val rowH = sheetBmp.height / rowColors.size
       if (rowH > 0 && sheetBmp.width > 0) {
-        rowColors.forEachIndexed { rowIdx, color ->
-          val strip = Bitmap.createBitmap(sheetBmp, 0, rowIdx * rowH, sheetBmp.width, rowH)
-          passengerStrips[color] = strip.asImageBitmap()
-          if (color == VehicleColor.GREEN) {
-            extractPixels(strip)?.let { greenPixels ->
-              val yellowPixels = recolorGreenWalkSheetPixels(greenPixels, VehicleColor.YELLOW)
-              val yellowBmp = Bitmap.createBitmap(strip.width, strip.height, Bitmap.Config.ARGB_8888)
-              yellowBmp.setPixels(yellowPixels, 0, strip.width, 0, 0, strip.width, strip.height)
-              passengerStrips[VehicleColor.YELLOW] = yellowBmp.asImageBitmap()
+        val greenIdx = rowColors.indexOf(VehicleColor.GREEN)
+        val greenStrip =
+          if (greenIdx >= 0) Bitmap.createBitmap(sheetBmp, 0, greenIdx * rowH, sheetBmp.width, rowH)
+          else null
+        val greenPixels = extractPixels(greenStrip)
 
-              val cyanPixels = recolorGreenWalkSheetPixels(greenPixels, VehicleColor.CYAN)
-              val cyanBmp = Bitmap.createBitmap(strip.width, strip.height, Bitmap.Config.ARGB_8888)
-              cyanBmp.setPixels(cyanPixels, 0, strip.width, 0, 0, strip.width, strip.height)
-              passengerStrips[VehicleColor.CYAN] = cyanBmp.asImageBitmap()
+        val whiteIdx = rowColors.indexOf(VehicleColor.WHITE)
+        val whiteStrip =
+          if (whiteIdx >= 0) Bitmap.createBitmap(sheetBmp, 0, whiteIdx * rowH, sheetBmp.width, rowH)
+          else null
+        extractPixels(whiteStrip)?.let { wp ->
+          val enhanced = enhanceWhiteWalkSheetPixels(wp)
+          val outWhite = Bitmap.createBitmap(sheetBmp.width, rowH, Bitmap.Config.ARGB_8888)
+          outWhite.setPixels(enhanced, 0, sheetBmp.width, 0, 0, sheetBmp.width, rowH)
+          passengerStrips[VehicleColor.WHITE] = outWhite.asImageBitmap()
+        }
+
+        if (greenPixels != null) {
+          for (color in VehicleColor.entries) {
+            if (color == VehicleColor.WHITE) continue
+            val recolored = recolorGreenWalkSheetPixels(greenPixels, color)
+            val outBmp = Bitmap.createBitmap(sheetBmp.width, rowH, Bitmap.Config.ARGB_8888)
+            outBmp.setPixels(recolored, 0, sheetBmp.width, 0, 0, sheetBmp.width, rowH)
+            passengerStrips[color] = outBmp.asImageBitmap()
+          }
+        } else {
+          rowColors.forEachIndexed { rowIdx, color ->
+            if (!passengerStrips.containsKey(color)) {
+              val strip = Bitmap.createBitmap(sheetBmp, 0, rowIdx * rowH, sheetBmp.width, rowH)
+              passengerStrips[color] = strip.asImageBitmap()
             }
           }
         }
@@ -293,16 +309,37 @@ class AssetManager(context: Context) {
 
 internal fun targetRgbForPassenger(color: VehicleColor): Triple<Float, Float, Float> {
   return when (color) {
-    VehicleColor.PURPLE -> Triple(0.65f, 0.20f, 0.98f)
+    VehicleColor.PURPLE -> Triple(0.57f, 0.27f, 0.93f)
     VehicleColor.WHITE -> Triple(0.95f, 0.97f, 1.00f)
-    VehicleColor.GREEN -> Triple(0.16f, 0.90f, 0.06f)
-    VehicleColor.CYAN -> Triple(0.14f, 0.93f, 0.94f)
-    VehicleColor.RED -> Triple(0.97f, 0.14f, 0.16f)
-    VehicleColor.PINK -> Triple(0.98f, 0.34f, 0.68f)
-    VehicleColor.BLUE -> Triple(0.14f, 0.48f, 0.99f)
-    VehicleColor.YELLOW -> Triple(0.99f, 0.83f, 0.08f)
+    VehicleColor.GREEN -> Triple(0.48f, 0.86f, 0.10f)
+    VehicleColor.CYAN -> Triple(0.12f, 0.85f, 0.96f)
+    VehicleColor.RED -> Triple(0.95f, 0.24f, 0.37f)
+    VehicleColor.PINK -> Triple(0.97f, 0.32f, 0.65f)
+    VehicleColor.BLUE -> Triple(0.15f, 0.54f, 0.98f)
+    VehicleColor.YELLOW -> Triple(1.00f, 0.86f, 0.10f)
     VehicleColor.ORANGE -> Triple(0.99f, 0.50f, 0.08f)
-    VehicleColor.BROWN -> Triple(0.72f, 0.43f, 0.22f)
+    VehicleColor.BROWN -> Triple(0.58f, 0.33f, 0.24f)
+  }
+}
+
+private data class ChibiRamp(
+  val shR: Float, val shG: Float, val shB: Float,
+  val midR: Float, val midG: Float, val midB: Float,
+  val litR: Float, val litG: Float, val litB: Float,
+)
+
+private fun chibiRampFor(color: VehicleColor): ChibiRamp {
+  return when (color) {
+    VehicleColor.RED -> ChibiRamp(0.68f, 0.12f, 0.22f, 0.95f, 0.24f, 0.37f, 1.00f, 0.38f, 0.50f)
+    VehicleColor.PINK -> ChibiRamp(0.68f, 0.12f, 0.42f, 0.97f, 0.32f, 0.65f, 1.00f, 0.48f, 0.76f)
+    VehicleColor.BLUE -> ChibiRamp(0.08f, 0.34f, 0.72f, 0.15f, 0.54f, 0.98f, 0.28f, 0.68f, 1.00f)
+    VehicleColor.GREEN -> ChibiRamp(0.26f, 0.58f, 0.04f, 0.48f, 0.86f, 0.10f, 0.62f, 0.94f, 0.22f)
+    VehicleColor.YELLOW -> ChibiRamp(0.80f, 0.56f, 0.04f, 1.00f, 0.86f, 0.10f, 1.00f, 0.94f, 0.26f)
+    VehicleColor.PURPLE -> ChibiRamp(0.38f, 0.12f, 0.72f, 0.57f, 0.27f, 0.93f, 0.68f, 0.42f, 0.98f)
+    VehicleColor.CYAN -> ChibiRamp(0.06f, 0.56f, 0.72f, 0.12f, 0.85f, 0.96f, 0.30f, 0.96f, 1.00f)
+    VehicleColor.ORANGE -> ChibiRamp(0.76f, 0.30f, 0.02f, 0.99f, 0.50f, 0.08f, 1.00f, 0.64f, 0.20f)
+    VehicleColor.BROWN -> ChibiRamp(0.38f, 0.20f, 0.14f, 0.58f, 0.33f, 0.24f, 0.68f, 0.44f, 0.34f)
+    VehicleColor.WHITE -> ChibiRamp(0.62f, 0.67f, 0.76f, 0.92f, 0.94f, 0.97f, 0.99f, 0.99f, 1.00f)
   }
 }
 
@@ -373,13 +410,52 @@ internal fun recolorBlueMascotSheetPixels(srcPixels: IntArray, color: VehicleCol
 }
 
 /**
- * Recolors the glossy green mascot sprite sheet pixel array into [color] while preserving
- * alpha edges, dark 3D outlines/shadows, glossy sheen, and bright white specular highlights.
+ * Polishes the pearl-white chibi sprite strip so shadows stay clean cool silver while lit tops stay crisp white.
+ */
+internal fun enhanceWhiteWalkSheetPixels(srcPixels: IntArray): IntArray {
+  val out = IntArray(srcPixels.size)
+  for (i in srcPixels.indices) {
+    val px = srcPixels[i]
+    val a = (px ushr 24) and 0xFF
+    if (a == 0) {
+      out[i] = 0
+      continue
+    }
+    val r = ((px ushr 16) and 0xFF) / 255f
+    val g = ((px ushr 8) and 0xFF) / 255f
+    val b = (px and 0xFF) / 255f
+    val lum = maxOf(r, maxOf(g, b))
+    val outR: Float
+    val outG: Float
+    val outB: Float
+    if (lum < 0.26f) {
+      val s = (lum / 0.26f).coerceIn(0f, 1f)
+      outR = 0.22f + 0.36f * s
+      outG = 0.25f + 0.38f * s
+      outB = 0.32f + 0.40f * s
+    } else {
+      val t = ((lum - 0.26f) / 0.67f).coerceIn(0f, 1f)
+      val smooth = t * (0.72f + 0.28f * t)
+      outR = 0.58f + (0.99f - 0.58f) * smooth
+      outG = 0.63f + (0.99f - 0.63f) * smooth
+      outB = 0.72f + (1.00f - 0.72f) * smooth
+    }
+    out[i] =
+      (a shl 24) or
+        ((outR.coerceIn(0f, 1f) * 255f).roundToInt() shl 16) or
+        ((outG.coerceIn(0f, 1f) * 255f).roundToInt() shl 8) or
+        (outB.coerceIn(0f, 1f) * 255f).roundToInt()
+  }
+  return out
+}
+
+/**
+ * Shades the clean green 3D chibi sprite sheet pixel array into [color] using a rich 3-stop
+ * saturated color ramp (deep shadow -> rich midtone -> bright saturated highlight) so every
+ * passenger preserves crisp 3D depth with zero chalky white wash.
  */
 internal fun recolorGreenWalkSheetPixels(srcPixels: IntArray, color: VehicleColor): IntArray {
-  if (color == VehicleColor.GREEN) return srcPixels.copyOf()
-
-  val (tr, tg, tb) = targetRgbForPassenger(color)
+  val ramp = chibiRampFor(color)
   val isWhite = color == VehicleColor.WHITE
   val out = IntArray(srcPixels.size)
 
@@ -397,45 +473,44 @@ internal fun recolorGreenWalkSheetPixels(srcPixels: IntArray, color: VehicleColo
 
     val maxC = maxOf(r, maxOf(g, b))
     val minC = minOf(r, minOf(g, b))
-    val sheen = (r - b).coerceAtLeast(0f)
-    val spec = (minC + sheen * 0.22f).coerceIn(0f, 1f)
+    val signal = (maxC * 0.76f + r * 0.24f).coerceIn(0f, 1f)
 
-    val lum =
-      when {
-        isWhite -> {
-          if (maxC < 0.28f) {
-            maxC * 1.05f
-          } else {
-            val t = ((maxC - 0.28f) / 0.70f).coerceIn(0f, 1f)
-            0.32f + 0.66f * (1f - (1f - t) * (1f - t))
-          }
-        }
-        color == VehicleColor.YELLOW -> {
-          // Lift mid-tone green luminance so yellow renders bright, vivid sunny gold instead of muddy olive
-          (0.28f + 0.72f * kotlin.math.sqrt(maxC.toDouble()).toFloat()).coerceIn(0f, 1f)
-        }
-        else -> maxC
-      }
+    var outR: Float
+    var outG: Float
+    var outB: Float
 
-    val (effR, effG, effB) =
-      if (color == VehicleColor.YELLOW) {
-        // Warm golden shadow in darker areas, bright lemon-canary on sunlit top
-        val warmFactor = (1f - lum).coerceIn(0f, 1f)
-        Triple(1.00f, (0.93f - 0.14f * warmFactor).coerceIn(0.75f, 0.95f), 0.06f)
+    if (signal < 0.16f) {
+      val s = (signal / 0.16f).coerceIn(0f, 1f)
+      val scale = 0.25f + 0.75f * s
+      outR = ramp.shR * scale
+      outG = ramp.shG * scale
+      outB = ramp.shB * scale
+    } else {
+      val t = ((signal - 0.16f) / 0.78f).coerceIn(0f, 1f)
+      if (t <= 0.56f) {
+        val u = (t / 0.56f).coerceIn(0f, 1f)
+        outR = ramp.shR + (ramp.midR - ramp.shR) * u
+        outG = ramp.shG + (ramp.midG - ramp.shG) * u
+        outB = ramp.shB + (ramp.midB - ramp.shB) * u
       } else {
-        Triple(tr, tg, tb)
+        val u = ((t - 0.56f) / 0.44f).coerceIn(0f, 1f)
+        outR = ramp.midR + (ramp.litR - ramp.midR) * u
+        outG = ramp.midG + (ramp.litG - ramp.midG) * u
+        outB = ramp.midB + (ramp.litB - ramp.midB) * u
       }
-
-    val invSpec = 1f - spec
-    val outR = ((lum * effR) * invSpec + spec).coerceIn(0f, 1f)
-    val outG = ((lum * effG) * invSpec + spec).coerceIn(0f, 1f)
-    val outB = ((lum * effB) * invSpec + spec).coerceIn(0f, 1f)
+      if (!isWhite && signal > 0.88f && minC > 0.14f) {
+        val pin = (((signal - 0.88f) / 0.12f) * 0.07f).coerceIn(0f, 0.07f)
+        outR = outR + (1f - outR) * pin
+        outG = outG + (1f - outG) * pin
+        outB = outB + (1f - outB) * pin
+      }
+    }
 
     out[i] =
       (a shl 24) or
-        ((outR * 255f).roundToInt() shl 16) or
-        ((outG * 255f).roundToInt() shl 8) or
-        (outB * 255f).roundToInt()
+        ((outR.coerceIn(0f, 1f) * 255f).roundToInt() shl 16) or
+        ((outG.coerceIn(0f, 1f) * 255f).roundToInt() shl 8) or
+        (outB.coerceIn(0f, 1f) * 255f).roundToInt()
   }
   return out
 }
@@ -478,14 +553,13 @@ internal fun recolorGreenBusPixels(srcPixels: IntArray, color: VehicleColor): In
     }
 
     val weight = ((greenLead - 0.08f) / 0.22f).coerceIn(0f, 1f)
-    val warmSheen = (r - b).coerceAtLeast(0f)
-    val spec = (minC + warmSheen * 0.42f).coerceIn(0f, 1f)
+    val spec = (minC * 0.45f).coerceIn(0f, 0.35f)
     val lum =
       if (isWhite) {
         val t = ((maxC - 0.25f) / 0.72f).coerceIn(0f, 1f)
         0.34f + 0.64f * (1f - (1f - t) * (1f - t))
       } else {
-        maxC
+        (0.14f + 0.86f * maxC).coerceIn(0f, 1f)
       }
     val invSpec = 1f - spec
     val targetR = ((lum * tr) * invSpec + spec).coerceIn(0f, 1f)

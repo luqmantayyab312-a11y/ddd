@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.gameDataStore: DataStore<Preferences> by preferencesDataStore(name = "bus_jam_prefs")
@@ -50,6 +51,7 @@ class GamePreferencesRepository(private val context: Context) {
     val PASSENGER_HEAD_SCALE = floatPreferencesKey("passenger_head_scale")
     val PASSENGER_WIDTH_SCALE = floatPreferencesKey("passenger_width_scale")
     val PASSENGER_HEIGHT_SCALE = floatPreferencesKey("passenger_height_scale")
+    val ACTIVE_LEVEL_SNAPSHOT = stringPreferencesKey("active_level_snapshot")
   }
 
   val progressFlow: Flow<PlayerProgress> =
@@ -74,7 +76,25 @@ class GamePreferencesRepository(private val context: Context) {
     }
 
   suspend fun saveCurrentLevel(level: Int) {
-    context.gameDataStore.edit { it[Keys.CURRENT_LEVEL] = level.coerceAtLeast(1) }
+    val normalized = level.coerceAtLeast(1)
+    context.gameDataStore.edit { prefs ->
+      if (prefs[Keys.CURRENT_LEVEL] != normalized) {
+        prefs.remove(Keys.ACTIVE_LEVEL_SNAPSHOT)
+      }
+      prefs[Keys.CURRENT_LEVEL] = normalized
+    }
+  }
+
+  suspend fun readActiveLevelSnapshot(): String? {
+    return context.gameDataStore.data.first()[Keys.ACTIVE_LEVEL_SNAPSHOT]
+  }
+
+  suspend fun saveActiveLevelSnapshot(snapshotJson: String) {
+    context.gameDataStore.edit { it[Keys.ACTIVE_LEVEL_SNAPSHOT] = snapshotJson }
+  }
+
+  suspend fun clearActiveLevelSnapshot() {
+    context.gameDataStore.edit { it.remove(Keys.ACTIVE_LEVEL_SNAPSHOT) }
   }
 
   suspend fun setCoins(coins: Int) {
