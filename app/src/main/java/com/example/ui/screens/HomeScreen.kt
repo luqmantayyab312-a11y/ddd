@@ -168,21 +168,25 @@ fun HomeScreen(
     val sideEdgePad = containerW * 0.032f
     val bottomRowPad = maxOf(screenH * 0.036f, navBottom + 8.dp)
 
+    val isWinterHome = false
     Image(
-      painter = painterResource(id = R.drawable.home_play_fg),
+      painter =
+        painterResource(
+          id = R.drawable.home_play_fg,
+        ),
       contentDescription = null,
       contentScale = ContentScale.Crop,
       alignment = Alignment.Center,
       modifier = Modifier.fillMaxSize(),
     )
 
-    // Exact ContentScale.Crop coordinate mapping from home_play_fg (1024x1535) so the bus
-    // always stands squarely on the asphalt road lane regardless of device aspect ratio.
+    // Exact ContentScale.Crop coordinate mapping so the bus, passengers, and guitarist
+    // stand squarely on the sidewalk and asphalt road lane regardless of device aspect ratio.
     val density = LocalDensity.current
     val screenWPx = constraints.maxWidth.toFloat()
     val screenHPx = constraints.maxHeight.toFloat()
-    val fgBgW = 1024f
-    val fgBgH = 1535f
+    val fgBgW = if (isWinterHome) 1008f else 1024f
+    val fgBgH = if (isWinterHome) 2240f else 1535f
     val fgCropScale = maxOf(screenWPx / fgBgW, screenHPx / fgBgH)
     val renderedBgW = fgBgW * fgCropScale
     val renderedBgH = fgBgH * fgCropScale
@@ -190,44 +194,49 @@ fun HomeScreen(
     val bgOffsetY = (screenHPx - renderedBgH) * 0.5f
 
     val busAspect = 1688f / 932f
-    val busWidthPx = renderedBgW * 0.43f
+    val busWidthPx =
+      if (isWinterHome) minOf(renderedBgW * 0.56f, renderedBgH * 0.25f)
+      else renderedBgW * 0.43f
     val busHeightPx = busWidthPx / busAspect
-    val busBaseCenterX = bgOffsetX + renderedBgW * 0.556f
-    // Park bus in the curb-side road lane (ny = 0.752..0.820) leaving open road below the headlights
-    val tireBottomY = bgOffsetY + renderedBgH * 0.820f
+    val busBaseCenterX = bgOffsetX + renderedBgW * (if (isWinterHome) 0.590f else 0.556f)
+    // Park bus in the curb-side road lane leaving open road below the headlights
+    val tireBottomY = bgOffsetY + renderedBgH * (if (isWinterHome) 0.692f else 0.820f)
     val busBaseLeftPx = busBaseCenterX - busWidthPx * 0.5f
     val busTopPx = tireBottomY - busHeightPx * 0.962f
 
     // 4 matching pink 3D passengers standing in a neat ordered single-file line clear of the bus front
     val pinkWaveSheet = ImageBitmap.imageResource(id = R.drawable.home_pink_passenger_sheet)
     val pinkBoardingSheet = ImageBitmap.imageResource(id = R.drawable.home_pink_boarding_sheet)
+    val queueFrontNx = if (isWinterHome) 0.245f else 0.296f
+    val queueStepNx = if (isWinterHome) 0.050f else 0.038f
+    val queueNy = if (isWinterHome) 0.596f else 0.746f
     val waitingGuests =
-      remember {
+      remember(isWinterHome) {
         listOf(
           HomeWaitingGuest(
-            homeNx = 0.296f,
-            homeNy = 0.746f,
+            homeNx = queueFrontNx,
+            homeNy = queueNy,
             boardOrder = 0,
             seatWindowCenterX = 0.841f,
             phaseOffset = 0.00f,
           ),
           HomeWaitingGuest(
-            homeNx = 0.258f,
-            homeNy = 0.746f,
+            homeNx = queueFrontNx - queueStepNx,
+            homeNy = queueNy,
             boardOrder = 1,
             seatWindowCenterX = 0.690f,
             phaseOffset = 0.25f,
           ),
           HomeWaitingGuest(
-            homeNx = 0.220f,
-            homeNy = 0.746f,
+            homeNx = queueFrontNx - queueStepNx * 2f,
+            homeNy = queueNy,
             boardOrder = 2,
             seatWindowCenterX = 0.535f,
             phaseOffset = 0.50f,
           ),
           HomeWaitingGuest(
-            homeNx = 0.182f,
-            homeNy = 0.746f,
+            homeNx = queueFrontNx - queueStepNx * 3f,
+            homeNy = queueNy,
             boardOrder = 3,
             seatWindowCenterX = 0.376f,
             phaseOffset = 0.75f,
@@ -251,11 +260,10 @@ fun HomeScreen(
     )
 
     val guitaristAspect = 703f / 999f
-    val guitaristHeightPx = renderedBgH * 0.092f
+    val guitaristHeightPx = renderedBgH * (if (isWinterHome) 0.084f else 0.092f)
     val guitaristWidthPx = guitaristHeightPx * guitaristAspect
-    val guitaristCenterX = bgOffsetX + renderedBgW * 0.806f
-    // Sidewalk spans ny = 0.715..0.750; feet stand squarely at 0.740 right in front of the flowerpots
-    val guitaristFeetY = bgOffsetY + renderedBgH * 0.740f
+    val guitaristCenterX = bgOffsetX + renderedBgW * (if (isWinterHome) 0.865f else 0.806f)
+    val guitaristFeetY = bgOffsetY + renderedBgH * (if (isWinterHome) 0.594f else 0.740f)
     val guitaristLeftPx = guitaristCenterX - guitaristWidthPx * 0.5f
     val guitaristTopPx = guitaristFeetY - guitaristHeightPx * 0.987f
 
@@ -372,10 +380,10 @@ fun HomeScreen(
         0f
       }
 
-    val guestHeightPx = renderedBgH * 0.072f
-    val queueFrontX = bgOffsetX + renderedBgW * 0.296f
-    val queueStepX = renderedBgW * 0.038f
-    val queueBaseY = bgOffsetY + renderedBgH * 0.746f
+    val guestHeightPx = renderedBgH * (if (isWinterHome) 0.068f else 0.072f)
+    val queueFrontX = bgOffsetX + renderedBgW * queueFrontNx
+    val queueStepX = renderedBgW * queueStepNx
+    val queueBaseY = bgOffsetY + renderedBgH * queueNy
     val busEntryInsideX = busLeftPx + busWidthPx * 0.22f
 
     data class ComputedGuestRender(

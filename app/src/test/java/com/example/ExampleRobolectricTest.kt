@@ -12,6 +12,9 @@ import com.example.game.Direction
 import com.example.game.GameViewModel
 import com.example.game.VehicleStage
 import com.example.game.VipHeliPhase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -212,5 +215,149 @@ class ExampleRobolectricTest {
 
     assertEquals(1, vm.progress.value.currentLevel)
     assertEquals(1, vm.uiState.value.levelNumber)
+  }
+
+  @Test
+  fun `startSavedLevelIfNeeded resumes saved level and jumpToLevel does not overwrite progress`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val vm1 = GameViewModel(app)
+    vm1.resetProgressToLevel1()
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    var savedDone = false
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+      vm1.prefsRepo.saveCurrentLevel(3)
+      savedDone = true
+    }
+    val saveDeadline = System.currentTimeMillis() + 3000L
+    while (!savedDone && System.currentTimeMillis() < saveDeadline) {
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      Thread.sleep(20)
+    }
+    assertTrue("Expected saveCurrentLevel(3) to finish", savedDone)
+
+    val vm2 = GameViewModel(app)
+    var resumeDone = false
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+      vm2.startSavedLevelIfNeeded()
+      resumeDone = true
+    }
+    val resumeDeadline = System.currentTimeMillis() + 3000L
+    while (!resumeDone && System.currentTimeMillis() < resumeDeadline) {
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      Thread.sleep(20)
+    }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertTrue("Expected startSavedLevelIfNeeded() to finish", resumeDone)
+    assertEquals(3, vm2.uiState.value.levelNumber)
+
+    // Jumping to level 5 for testing starts level 5 without overwriting saved currentLevel (3)
+    vm2.jumpToLevel(5)
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(5, vm2.uiState.value.levelNumber)
+    assertEquals(3, vm2.progress.value.currentLevel)
+  }
+
+  @Test
+  fun `mid level progress resumes exact remaining state and unstarted level opens home`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val vm1 = GameViewModel(app)
+    kotlinx.coroutines.runBlocking {
+      vm1.prefsRepo.clearActiveLevelSnapshot()
+      vm1.prefsRepo.saveCurrentLevel(2)
+    }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    // Case 1: Level 2 started without moving any buses -> reopening opens Home (returns false)
+    val vmUnstarted = GameViewModel(app)
+    val unstartedResumed = kotlinx.coroutines.runBlocking { vmUnstarted.startSavedLevelIfNeeded() }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(false, unstartedResumed)
+    assertEquals(2, vmUnstarted.uiState.value.levelNumber)
+
+    // Case 2: Dispatch a clear bus and advance frames so it parks/boards, then verify exact resume
+    vmUnstarted.updateLaneViewport(411f, 915f)
+    val initialLotCount = vmUnstarted.uiState.value.vehicles.count { it.stage == VehicleStage.IN_LOT }
+    val clearBus =
+      vmUnstarted.uiState.value.vehicles.first { v ->
+        v.stage == VehicleStage.IN_LOT &&
+          CollisionEngine.checkPath(v, vmUnstarted.uiState.value.vehicles, vmUnstarted.uiState.value.gridCols, vmUnstarted.uiState.value.gridRows).isClear
+      }
+    vmUnstarted.onLotTap(clearBus.x, clearBus.y)
+    repeat(180) { vmUnstarted.onFrame(1f / 60f) }
+    val expectedRemainingCount = vmUnstarted.uiState.value.vehicles.size
+    val expectedBoardedTotal = vmUnstarted.uiState.value.boardedPassengersTotal
+    val expectedPassengersLeft = vmUnstarted.uiState.value.passengers.size
+    vmUnstarted.saveMidLevelProgressIfActive()
+    val deadline = System.currentTimeMillis() + 5000L
+    var persisted = false
+    while (!persisted && System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      persisted = kotlinx.coroutines.runBlocking { vmUnstarted.prefsRepo.readActiveLevelSnapshot() != null }
+      if (!persisted) Thread.sleep(20)
+    }
+    assertTrue("Expected mid-level snapshot to be saved", persisted)
+
+    val vmResumed = GameViewModel(app)
+    val didResumeMidLevel = kotlinx.coroutines.runBlocking { vmResumed.startSavedLevelIfNeeded() }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(true, didResumeMidLevel)
+    assertEquals(2, vmResumed.uiState.value.levelNumber)
+    assertEquals(expectedRemainingCount, vmResumed.uiState.value.vehicles.size)
+    assertEquals(expectedBoardedTotal, vmResumed.uiState.value.boardedPassengersTotal)
+    assertEquals(expectedPassengersLeft, vmResumed.uiState.value.passengers.size)
+    assertTrue(
+      "Expected fewer buses in lot after dispatching a bus",
+      vmResumed.uiState.value.vehicles.count { it.stage == VehicleStage.IN_LOT } < initialLotCount,
+    )
+  }
+
+  @Test
+  fun `revive unlocks one plus slot and streams matching passengers into all parked buses`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val vm = GameViewModel(app)
+    vm.updateLaneViewport(411f, 915f)
+    vm.startLevel(3)
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    // Dispatch up to 4 clear buses into the 4 free bays
+    repeat(4) {
+      val s = vm.uiState.value
+      val clear =
+        s.vehicles.firstOrNull { v ->
+          v.stage == VehicleStage.IN_LOT &&
+            CollisionEngine.checkPath(v, s.vehicles.filter { it.stage == VehicleStage.IN_LOT }, s.gridCols, s.gridRows).isClear
+        }
+      if (clear != null) {
+        vm.onLotTap(clear.x, clear.y)
+      }
+    }
+    repeat(160) { vm.onFrame(1f / 60f) }
+
+    val beforeState = vm.uiState.value
+    val lockedPlusBefore = beforeState.slots.count { it.kind == com.example.game.SlotKind.LOCKED && !it.unlocked }
+    val parkedBeforeIds = beforeState.vehicles.filter { it.stage == VehicleStage.PARKED }.map { it.id }.toSet()
+    assertTrue("Expected at least 1 parked bus before revive", parkedBeforeIds.isNotEmpty())
+    assertTrue("Expected locked + slots before revive", lockedPlusBefore > 0)
+
+    // Without enough coins, coin revive triggers Not Enough Coins banner
+    if (beforeState.coins < 2000) {
+      val prevEventId = beforeState.notEnoughCoinsEventId
+      vm.reviveOnLose()
+      assertTrue(vm.uiState.value.showNotEnoughCoinsBanner)
+      assertTrue(vm.uiState.value.notEnoughCoinsEventId > prevEventId)
+    }
+
+    // Revive with Get (free) unlocks one '+' slot and launches passenger streams for all parked buses
+    vm.reviveFreeOnLose()
+    val lockedPlusAfter = vm.uiState.value.slots.count { it.kind == com.example.game.SlotKind.LOCKED && !it.unlocked }
+    assertEquals("Exactly one '+' slot should unlock", lockedPlusBefore - 1, lockedPlusAfter)
+    assertFalse("VIP slot 0 must stay locked on '+' slot revive", vm.uiState.value.slots[0].unlocked)
+
+    // Advance frames so passengers fly into all parked buses and those buses depart
+    repeat(240) { vm.onFrame(1f / 60f) }
+    val afterState = vm.uiState.value
+    val stillParkedOrig = afterState.vehicles.count { it.id in parkedBeforeIds && it.stage == VehicleStage.PARKED }
+    assertEquals("All parked buses from revive should have filled and departed", 0, stillParkedOrig)
   }
 }

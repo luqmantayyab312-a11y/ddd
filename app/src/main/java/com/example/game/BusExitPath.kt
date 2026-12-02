@@ -10,7 +10,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
 
-private val EXIT_SLOT_CENTERS_X_NORM = floatArrayOf(
+val EXIT_SLOT_CENTERS_X_NORM = floatArrayOf(
   0.1280f, // Slot 0 (VIP)
   0.2370f, // Slot 1
   0.3360f, // Slot 2
@@ -20,8 +20,21 @@ private val EXIT_SLOT_CENTERS_X_NORM = floatArrayOf(
   0.7360f, // Slot 6 (+ locked)
   0.8400f, // Slot 7 (+ locked)
 )
-private const val EXIT_SLOT_CARD_CENTER_Y_NORM = 0.3633f
-private const val EXIT_SLOT_CARD_TILT_DEG = -16.7f
+const val EXIT_SLOT_CARD_CENTER_Y_NORM = 0.3633f
+const val EXIT_SLOT_CARD_TILT_DEG = -16.7f
+
+val EXIT_SLOT_CENTERS_X_NORM_WINTER = floatArrayOf(
+  0.1468f, // Slot 0 (VIP)
+  0.2450f, // Slot 1
+  0.3413f, // Slot 2
+  0.4365f, // Slot 3
+  0.5337f, // Slot 4
+  0.6300f, // Slot 5 (+ locked)
+  0.7262f, // Slot 6 (+ locked)
+  0.8204f, // Slot 7 (+ locked)
+)
+const val EXIT_SLOT_CARD_CENTER_Y_NORM_WINTER = 0.3924f
+const val EXIT_SLOT_CARD_TILT_DEG_WINTER = -15.0f
 
 internal data class ExitPathSample(
   val pos: Offset,
@@ -124,11 +137,12 @@ internal fun buildBusExitPath(
   gridRows: Int,
   isOrthographicLot: Boolean,
   vehicle: VehicleEntity,
+  useWinterSlotLayout: Boolean = false,
 ): ExitPathData {
   val safeW = canvasW.coerceAtLeast(100f)
   val safeH = canvasH.coerceAtLeast(100f)
-  val lotTop = safeH * 0.452f
-  val lotH = safeH * 0.455f
+  val lotTop = safeH * (if (useWinterSlotLayout) 0.448f else 0.452f)
+  val lotH = safeH * (if (useWinterSlotLayout) 0.465f else 0.455f)
 
   val cellPx: Float
   val startPt: Offset
@@ -139,6 +153,8 @@ internal fun buildBusExitPath(
       when {
         gridCols == 14 && gridRows == 16 -> 0.91f
         gridCols == 13 && gridRows == 14 -> 0.91f
+        gridCols == 12 && gridRows == 14 -> 0.91f
+        gridCols == 12 && gridRows == 13 && useWinterSlotLayout -> 0.855f
         gridCols == 12 && gridRows == 13 -> 0.86f
         else -> 0.80f
       }
@@ -146,6 +162,8 @@ internal fun buildBusExitPath(
       when {
         gridCols == 14 && gridRows == 16 -> 0.965f
         gridCols == 13 && gridRows == 14 -> 0.975f
+        gridCols == 12 && gridRows == 14 -> 0.975f
+        gridCols == 12 && gridRows == 13 && useWinterSlotLayout -> 0.910f
         gridCols == 12 && gridRows == 13 -> 0.88f
         else -> 0.84f
       }
@@ -156,6 +174,7 @@ internal fun buildBusExitPath(
       safeW *
         when {
           gridCols == 14 && gridRows == 16 -> 0.493f
+          gridCols == 12 && gridRows == 13 && useWinterSlotLayout -> 0.500f
           else -> 0.495f
         }
     val centerY =
@@ -164,6 +183,8 @@ internal fun buildBusExitPath(
         when {
           gridCols == 14 && gridRows == 16 -> 0.484f
           gridCols == 13 && gridRows == 14 -> 0.478f
+          gridCols == 12 && gridRows == 14 -> 0.495f
+          gridCols == 12 && gridRows == 13 && useWinterSlotLayout -> 0.480f
           else -> 0.515f
         }
     val du = vehicle.startX - gridCols * 0.5f
@@ -186,8 +207,9 @@ internal fun buildBusExitPath(
       )
   }
 
+  val activeSlotCenters = if (useWinterSlotLayout) EXIT_SLOT_CENTERS_X_NORM_WINTER else EXIT_SLOT_CENTERS_X_NORM
   val slotCx =
-    (if (vehicle.slotIndex in EXIT_SLOT_CENTERS_X_NORM.indices) EXIT_SLOT_CENTERS_X_NORM[vehicle.slotIndex]
+    (if (vehicle.slotIndex in activeSlotCenters.indices) activeSlotCenters[vehicle.slotIndex]
     else 0.1313f + vehicle.slotIndex * 0.104f) * safeW
   val cardW = safeW * 0.0760f
   val cardH = safeH * 0.0725f
@@ -209,18 +231,19 @@ internal fun buildBusExitPath(
       else -> 0f
     }
   val targetLocalY = -innerH * 0.5f + topMargin + slotDrawH * 0.5f
-  val tiltRad = (EXIT_SLOT_CARD_TILT_DEG * PI / 180.0).toFloat()
-  val slotCardCy = EXIT_SLOT_CARD_CENTER_Y_NORM * safeH
+  val activeTiltDeg = if (useWinterSlotLayout) EXIT_SLOT_CARD_TILT_DEG_WINTER else EXIT_SLOT_CARD_TILT_DEG
+  val tiltRad = (activeTiltDeg * PI / 180.0).toFloat()
+  val slotCardCy = (if (useWinterSlotLayout) EXIT_SLOT_CARD_CENTER_Y_NORM_WINTER else EXIT_SLOT_CARD_CENTER_Y_NORM) * safeH
   val slotTarget =
     Offset(
       x = slotCx - targetLocalY * sin(tiltRad),
       y = slotCardCy + targetLocalY * cos(tiltRad),
     )
 
-  val entryLaneY = safeH * 0.448f
-  val leftRoadX = safeW * (if (isOrthographicLot && gridCols >= 13) 0.062f else 0.078f)
-  val rightRoadX = safeW * (if (isOrthographicLot && gridCols >= 13) 0.938f else 0.922f)
-  val botRoadY = safeH * 0.895f
+  val entryLaneY = safeH * (if (useWinterSlotLayout) 0.442f else 0.448f)
+  val leftRoadX = safeW * (if (useWinterSlotLayout) 0.056f else if (isOrthographicLot && gridCols >= 13) 0.062f else 0.078f)
+  val rightRoadX = safeW * (if (useWinterSlotLayout) 0.944f else if (isOrthographicLot && gridCols >= 13) 0.938f else 0.922f)
+  val botRoadY = safeH * (if (useWinterSlotLayout) 0.905f else 0.895f)
   val cornerRadiusPx = (18f / 360f) * safeW
 
   val (rawDx, rawDy) =

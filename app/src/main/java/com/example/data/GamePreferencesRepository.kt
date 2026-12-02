@@ -85,6 +85,18 @@ class GamePreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun saveCurrentLevelAndSnapshot(level: Int, snapshotJson: String?) {
+    val normalized = level.coerceAtLeast(1)
+    context.gameDataStore.edit { prefs ->
+      prefs[Keys.CURRENT_LEVEL] = normalized
+      if (snapshotJson != null) {
+        prefs[Keys.ACTIVE_LEVEL_SNAPSHOT] = snapshotJson
+      } else {
+        prefs.remove(Keys.ACTIVE_LEVEL_SNAPSHOT)
+      }
+    }
+  }
+
   suspend fun readActiveLevelSnapshot(): String? {
     return context.gameDataStore.data.first()[Keys.ACTIVE_LEVEL_SNAPSHOT]
   }

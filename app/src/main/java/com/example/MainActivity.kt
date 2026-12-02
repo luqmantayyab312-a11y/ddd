@@ -61,7 +61,6 @@ class MainActivity : ComponentActivity() {
       BusJamTheme {
         val gameViewModel: GameViewModel = viewModel()
         val progress by gameViewModel.progress.collectAsStateWithLifecycle()
-        val uiState by gameViewModel.uiState.collectAsStateWithLifecycle()
         var inGame by rememberSaveable { mutableStateOf(false) }
         var didLaunchSavedLevel by rememberSaveable { mutableStateOf(false) }
         var pendingTransitionTarget by remember { mutableStateOf<Pair<Boolean, Int?>?>(null) }
@@ -110,11 +109,12 @@ class MainActivity : ComponentActivity() {
           if (!didLaunchSavedLevel) {
             Box(modifier = Modifier.fillMaxSize())
           } else if (!inGame) {
+            val homeUiState by gameViewModel.uiState.collectAsStateWithLifecycle()
             HomeScreen(
               progress = progress,
-              shopNotice = uiState.shopNotice,
-              showNotEnoughCoins = uiState.showNotEnoughCoinsBanner,
-              notEnoughCoinsEventId = uiState.notEnoughCoinsEventId,
+              shopNotice = homeUiState.shopNotice,
+              showNotEnoughCoins = homeUiState.showNotEnoughCoinsBanner,
+              notEnoughCoinsEventId = homeUiState.notEnoughCoinsEventId,
               onPlayLevel = { level ->
                 if (pendingTransitionTarget == null) {
                   gameViewModel.soundEngine.playClick()
@@ -126,7 +126,8 @@ class MainActivity : ComponentActivity() {
               onSelectLevel = { level ->
                 if (pendingTransitionTarget == null) {
                   gameViewModel.soundEngine.playClick()
-                  pendingIsJump = true
+                  gameViewModel.jumpToLevel(level, playClickSound = false)
+                  pendingIsJump = false
                   pendingIsFreshStart = false
                   pendingTransitionTarget = true to level
                 }
@@ -153,11 +154,10 @@ class MainActivity : ComponentActivity() {
             )
           } else {
             GameScreen(
-              uiState = uiState,
               viewModel = gameViewModel,
               onNavigateHome = {
                 if (pendingTransitionTarget == null) {
-                  gameViewModel.saveMidLevelProgressIfActive()
+                  gameViewModel.onNavigateHomeFromGame()
                   gameViewModel.soundEngine.playClick()
                   pendingIsJump = false
                   pendingIsFreshStart = false

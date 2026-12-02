@@ -1161,6 +1161,193 @@ fun RemoveUnlockedDialog(
 }
 
 @Composable
+fun TunnelUnlockedDialog(
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  BackHandler { onDismiss() }
+
+  val cardPopScale = remember { Animatable(0.84f) }
+  LaunchedEffect(Unit) {
+    cardPopScale.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+      ),
+    )
+  }
+
+  val backdropInteraction = remember { MutableInteractionSource() }
+  val cardInteraction = remember { MutableInteractionSource() }
+  val continueInteraction = remember { MutableInteractionSource() }
+  val continuePressed by continueInteraction.collectIsPressedAsState()
+  val continueScale by animateFloatAsState(
+    if (continuePressed) 0.92f else 1f,
+    spring(),
+    label = "tunnel_continue_scale",
+  )
+
+  BoxWithConstraints(
+    modifier =
+      modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.85f))
+        .clickable(
+          interactionSource = backdropInteraction,
+          indication = null,
+          onClick = {},
+        )
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .windowInsetsPadding(WindowInsets.displayCutout)
+        .windowInsetsPadding(WindowInsets.navigationBars)
+        .testTag("tunnel_unlocked_dim_backdrop"),
+    contentAlignment = Alignment.Center,
+  ) {
+    val cardAspect = 408f / 612f
+    val targetCardW = minOf(maxWidth * 0.88f, 385.dp, (maxHeight * 0.88f) * cardAspect)
+    BoxWithConstraints(
+      modifier =
+        Modifier
+          .offset(y = -(maxHeight * 0.014f))
+          .width(targetCardW)
+          .aspectRatio(cardAspect)
+          .scale(cardPopScale.value)
+          .clickable(
+            interactionSource = cardInteraction,
+            indication = null,
+            onClick = {},
+          )
+          .testTag("tunnel_unlocked_dialog"),
+    ) {
+      val cardW = maxWidth
+      val cardH = maxHeight
+
+      // 1. Red starburst Tunnel UNLOCKED! panel (includes ribbon, title, tunnel & red bus artwork)
+      Image(
+        painter = painterResource(id = R.drawable.popup_tunnel_unlocked),
+        contentDescription = stringResource(R.string.tunnel_unlocked_card_desc),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
+      )
+
+      // 2. Lower open red area: centered 3-line description above glossy green CONTINUE button
+      val descText = stringResource(R.string.tunnel_unlocked_desc)
+      val descStyle =
+        MaterialTheme.typography.titleMedium.copy(
+          fontFamily = LilitaOneFontFamily,
+          fontSize = (cardW.value * 0.041f).coerceIn(11.5f, 15.5f).sp,
+          lineHeight = (cardW.value * 0.048f).coerceIn(13.5f, 18f).sp,
+          fontWeight = FontWeight.Normal,
+          textAlign = TextAlign.Center,
+        )
+
+      val continueBtnW = cardW * 0.52f
+      val continueBtnH = continueBtnW * (299f / 834f)
+      val continueTouchH = maxOf(continueBtnH, 48.dp)
+
+      Column(
+        modifier =
+          Modifier
+            .align(Alignment.TopCenter)
+            .offset(y = cardH * 0.704f)
+            .fillMaxWidth()
+            .heightIn(min = cardH * 0.232f)
+            .padding(horizontal = cardW * 0.075f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(cardH * 0.012f, Alignment.CenterVertically),
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .testTag("tunnel_unlocked_description"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = descText,
+            style = descStyle.copy(drawStyle = Stroke(width = 5.6f, join = StrokeJoin.Round)),
+            color = Color(0xFF1E0205),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.offset(y = 1.5.dp),
+          )
+          Text(
+            text = descText,
+            style = descStyle.copy(drawStyle = Stroke(width = 4.8f, join = StrokeJoin.Round)),
+            color = Color(0xFF141824),
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = descText,
+            style = descStyle,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+          )
+        }
+
+        Box(
+          modifier =
+            Modifier
+              .size(width = maxOf(continueBtnW, 48.dp), height = continueTouchH)
+              .scale(continueScale)
+              .clickable(
+                interactionSource = continueInteraction,
+                indication = null,
+                onClick = onDismiss,
+              )
+              .testTag("tunnel_unlocked_continue_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Box(
+            modifier = Modifier.size(width = continueBtnW, height = continueBtnH),
+            contentAlignment = Alignment.Center,
+          ) {
+            Image(
+              painter = painterResource(id = R.drawable.btn_tunnel_continue_green),
+              contentDescription = stringResource(R.string.tunnel_unlocked_continue_button),
+              contentScale = ContentScale.FillBounds,
+              modifier = Modifier.fillMaxSize(),
+            )
+            val continueLabel = stringResource(R.string.tunnel_unlocked_continue_button)
+            val continueTextStyle =
+              MaterialTheme.typography.titleLarge.copy(
+                fontFamily = LilitaOneFontFamily,
+                fontSize = (continueBtnH.value * 0.42f).coerceIn(17f, 27f).sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.8.sp,
+              )
+            Box(
+              modifier = Modifier.fillMaxSize().padding(bottom = continueBtnH * 0.04f),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = continueLabel,
+                style = continueTextStyle.copy(drawStyle = Stroke(width = 7.0f, join = StrokeJoin.Round)),
+                color = Color(0xFF0A4D18),
+                maxLines = 1,
+                modifier = Modifier.offset(y = 1.5.dp),
+              )
+              Text(
+                text = continueLabel,
+                style = continueTextStyle.copy(drawStyle = Stroke(width = 6.2f, join = StrokeJoin.Round)),
+                color = Color(0xFF0F5E1D),
+                maxLines = 1,
+              )
+              Text(
+                text = continueLabel,
+                style = continueTextStyle,
+                color = Color.White,
+                maxLines = 1,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 fun WinLevelDialog(
   levelNumber: Int,
   @Suppress("UNUSED_PARAMETER") stars: Int,

@@ -199,12 +199,19 @@ data class TunnelVehicleSpec(
   val color: VehicleColor,
   val direction: Direction,
   val capacity: Int,
+  val lengthOverrideCells: Float? = null,
+  val widthOverrideCells: Float? = null,
 )
 
 data class TunnelSpec(
   val side: TunnelSide,
   val row: Int,
   val queue: List<TunnelVehicleSpec>,
+  val portalX: Float? = null,
+  val portalY: Float? = null,
+  val spawnX: Float? = null,
+  val spawnY: Float? = null,
+  val spawnDirection: Direction = Direction.DOWN,
 )
 
 data class LevelDefinition(
@@ -273,6 +280,7 @@ data class VehicleEntity(
   val isMystery: Boolean = false,
   val lengthOverrideCells: Float? = null,
   val widthOverrideCells: Float? = null,
+  val sourceTunnelId: Int? = null,
 ) {
   val lengthInCells: Float
     get() = lengthOverrideCells ?: vehicleLengthForCapacity(capacity)
@@ -298,6 +306,11 @@ data class TunnelState(
   val side: TunnelSide,
   val row: Int,
   val queue: List<TunnelVehicleSpec>,
+  val portalX: Float? = null,
+  val portalY: Float? = null,
+  val spawnX: Float? = null,
+  val spawnY: Float? = null,
+  val spawnDirection: Direction = Direction.DOWN,
 )
 
 enum class SlotKind {
@@ -446,6 +459,7 @@ data class GameUiState(
   val showRefreshUnlockedPopup: Boolean = false,
   val showMysteryTruckUnlockedPopup: Boolean = false,
   val showRemoveUnlockedPopup: Boolean = false,
+  val showTunnelUnlockedPopup: Boolean = false,
   val showBoardBoosterHand: Boolean = false,
   val showRefreshBoosterHand: Boolean = false,
   val showVipBoosterHand: Boolean = false,
@@ -454,4 +468,6 @@ data class GameUiState(
   val vipHelicopter: VipHelicopterState? = null,
   val showNotEnoughCoinsBanner: Boolean = false,
   val notEnoughCoinsEventId: Long = 0L,
+  val showHardIntroOverlay: Boolean = false,
+  val hardIntroEventId: Long = 0L,
 )
